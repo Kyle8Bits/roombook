@@ -3,6 +3,10 @@ import { Link, useParams } from "react-router-dom";
 import { type Booking, type Room, api, today } from "../api";
 import { TimeSelect } from "../components/TimeSelect";
 
+// The API accepts a weekly repeat of MIN_WEEKS..MAX_WEEKS occurrences; the form mirrors that range.
+const MIN_WEEKS = 2;
+const MAX_WEEKS = 8;
+
 export function RoomPage() {
   const id = Number(useParams().id);
   const [room, setRoom] = useState<Room | null>(null);
@@ -31,14 +35,16 @@ export function RoomPage() {
     setNotice("");
     try {
       const weeks = Number(repeat);
-      const body = weeks >= 2 ? { roomId: id, date, start, end, repeatWeeks: weeks } : { roomId: id, date, start, end };
+      const repeating = weeks >= MIN_WEEKS;
+      const body = repeating ? { roomId: id, date, start, end, repeatWeeks: weeks } : { roomId: id, date, start, end };
       await api("POST", "/bookings", body);
       const where = room?.name ?? "the room";
-      setNotice(
-        weeks >= 2
-          ? `Booked ${where} weekly for ${weeks} weeks from ${date}, ${start} to ${end}.`
-          : `Booked ${where} on ${date} from ${start} to ${end}.`,
-      );
+      if (repeating) {
+        const last = new Date(Date.parse(`${date}T00:00:00Z`) + (weeks - 1) * 7 * 86_400_000).toISOString().slice(0, 10);
+        setNotice(`Booked ${where} weekly for ${weeks} weeks: ${date} to ${last}, ${start} to ${end}.`);
+      } else {
+        setNotice(`Booked ${where} on ${date} from ${start} to ${end}.`);
+      }
       loadDay();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not book the room.");
@@ -79,7 +85,7 @@ export function RoomPage() {
           Repeat
           <select id="repeat" value={repeat} onChange={(e) => setRepeat(e.target.value)}>
             <option value="0">Don't repeat</option>
-            {[2, 3, 4, 5, 6, 7, 8].map((w) => (
+            {Array.from({ length: MAX_WEEKS - MIN_WEEKS + 1 }, (_, i) => MIN_WEEKS + i).map((w) => (
               <option key={w} value={String(w)}>
                 Weekly for {w} weeks
               </option>

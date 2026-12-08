@@ -67,6 +67,13 @@ describe("bookings", () => {
     expect(clash.json().error).toContain("10:00 to 11:00");
   });
 
+  it("detects an overlap across the single/two-digit hour boundary", async () => {
+    // "9:00" sorts after "10:00" as a string; the overlap must be judged by minutes, not text.
+    expect((await book("member", 1, "9:00", "11:00")).statusCode).toBe(201);
+    expect((await book("member2", 1, "10:00", "10:30")).statusCode).toBe(409);
+    expect((await book("member2", 1, "8:00", "9:30")).statusCode).toBe(409);
+  });
+
   it("accepts touching bookings and the same time in another room", async () => {
     expect((await book("member", 1, "13:00", "14:00")).statusCode).toBe(201);
     expect((await book("member2", 1, "14:00", "15:30")).statusCode).toBe(201);
@@ -88,8 +95,8 @@ describe("bookings", () => {
   });
 
   it("lets the owner or an admin cancel, nobody else", async () => {
-    const a = (await book("member", 1, "10:00", "11:00")).json();
-    const b = (await book("member", 1, "11:00", "12:00")).json();
+    const a = (await book("member", 1, "10:00", "11:00")).json()[0];
+    const b = (await book("member", 1, "11:00", "12:00")).json()[0];
     expect((await call("member2", "DELETE", `/api/bookings/${a.id}`)).statusCode).toBe(403);
     expect((await call("member", "DELETE", `/api/bookings/${a.id}`)).statusCode).toBe(204);
     expect((await call("admin", "DELETE", `/api/bookings/${b.id}`)).statusCode).toBe(204);
@@ -131,7 +138,8 @@ describe("recurring bookings", () => {
 
   it("books a single, series-less booking when repeat is omitted", async () => {
     const made = (await book("member", 1, "10:00", "11:00")).json();
-    expect(made.seriesId == null).toBe(true);
+    expect(made).toHaveLength(1);
+    expect(made[0].seriesId == null).toBe(true);
   });
 
   it("books nothing and lists every clashing date when any week clashes", async () => {
@@ -161,7 +169,7 @@ describe("cancelling bookings and series", () => {
   });
 
   it("keeps an admin-cancelled booking visible to the member, marked cancelled, and off the admin list", async () => {
-    const b = (await book("member", 1, "10:00", "11:00")).json();
+    const b = (await book("member", 1, "10:00", "11:00")).json()[0];
     expect((await call("admin", "DELETE", `/api/bookings/${b.id}`)).statusCode).toBe(204);
     const list = await mine("member");
     expect(list).toHaveLength(1);
@@ -178,7 +186,7 @@ describe("cancelling bookings and series", () => {
   });
 
   it("does not let a member cancel another member's booking or series", async () => {
-    const b = (await book("member", 1, "10:00", "11:00")).json();
+    const b = (await book("member", 1, "10:00", "11:00")).json()[0];
     expect((await call("member2", "DELETE", `/api/bookings/${b.id}`)).statusCode).toBe(403);
     const made = (await series("member", 2, 2)).json();
     expect((await call("member2", "DELETE", `/api/bookings/series/${made[0].seriesId}`)).statusCode).toBe(403);
@@ -186,7 +194,7 @@ describe("cancelling bookings and series", () => {
   });
 
   it("frees the slot once a booking is cancelled, so it can be booked again", async () => {
-    const b = (await book("member", 1, "10:00", "11:00")).json();
+    const b = (await book("member", 1, "10:00", "11:00")).json()[0];
     await call("admin", "DELETE", `/api/bookings/${b.id}`); // admin soft-cancel
     expect((await book("member2", 1, "10:00", "11:00")).statusCode).toBe(201);
   });

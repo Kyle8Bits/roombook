@@ -61,8 +61,8 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
     const insert = db.prepare("INSERT INTO bookings (room_id, user_id, date, start_time, end_time, series_id) VALUES (?, ?, ?, ?, ?, ?)");
     const ids = db.transaction(() => dates.map((d) => Number(insert.run(roomId, user.id, d, start, end, seriesId).lastInsertRowid)))();
     const get = db.prepare(`${LIST} WHERE b.id = ?`);
-    const created = ids.map((id) => get.get(id));
-    return reply.code(201).send(count === 1 ? created[0] : created);
+    // Always a list (length 1 for a single booking); one shape for callers to read.
+    return reply.code(201).send(ids.map((id) => get.get(id)));
   });
 
   app.get("/api/bookings/mine", async (req, reply) => {
@@ -84,10 +84,8 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
       | { userId: number; cancelledAt: string | null }
       | undefined;
     if (!booking || booking.cancelledAt) return reply.code(404).send({ error: "No such booking." });
-    if (booking.userId !== user.id && user.role !== "admin") {
-      return reply.code(403).send({ error: "You can only cancel your own bookings." });
-    }
-    cancelOrDelete(db, "WHERE id = ?", [Number(req.params.id)], booking.userId, user);
+    if (!mayCancel(booking.userId, user)) return reply.code(403).send({ error: "You can only cancel your own bookings." });
+    cancel(db, user, booking.userId, "id", Number(req.params.id));
     return reply.code(204).send();
   });
 
@@ -98,20 +96,24 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
       userId: number;
     }[];
     if (!rows.length) return reply.code(404).send({ error: "No such series." });
-    if (rows[0].userId !== user.id && user.role !== "admin") {
-      return reply.code(403).send({ error: "You can only cancel your own bookings." });
-    }
-    cancelOrDelete(db, "WHERE series_id = ? AND cancelled_at IS NULL", [req.params.seriesId], rows[0].userId, user);
+    if (!mayCancel(rows[0].userId, user)) return reply.code(403).send({ error: "You can only cancel your own bookings." });
+    cancel(db, user, rows[0].userId, "series", req.params.seriesId);
     return reply.code(204).send();
   });
 }
 
-/** The owner's own cancellation deletes the rows; an admin cancelling someone else's keeps them,
- *  marked cancelled, so the member still sees that an admin cancelled it. */
-function cancelOrDelete(db: Db, where: string, params: unknown[], ownerId: number, user: { id: number }): void {
+/** The owner may cancel their own bookings; an admin may cancel anyone's. */
+function mayCancel(ownerId: number, user: { id: number; role: string }): boolean {
+  return ownerId === user.id || user.role === "admin";
+}
+
+/** Cancel a single booking (by id) or a whole series: the owner's own cancellation deletes the rows,
+ *  an admin cancelling someone else's keeps them marked cancelled so the member still sees it. */
+function cancel(db: Db, user: { id: number }, ownerId: number, scope: "id" | "series", value: number | string): void {
+  const where = scope === "id" ? "id = ?" : "series_id = ? AND cancelled_at IS NULL";
   if (ownerId === user.id) {
-    db.prepare(`DELETE FROM bookings ${where}`).run(...params);
+    db.prepare(`DELETE FROM bookings WHERE ${where}`).run(value);
   } else {
-    db.prepare(`UPDATE bookings SET cancelled_at = ?, cancelled_by = ? ${where}`).run(new Date().toISOString(), user.id, ...params);
+    db.prepare(`UPDATE bookings SET cancelled_at = ?, cancelled_by = ? WHERE ${where}`).run(new Date().toISOString(), user.id, value);
   }
 }

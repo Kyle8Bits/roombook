@@ -22,8 +22,9 @@ function groupBookings(bookings: Booking[]): Group[] {
       groups.push({ seriesId: null, items: [b] });
     }
   }
-  for (const g of groups) g.items.sort((a, b) => a.date.localeCompare(b.date));
-  return groups.sort((a, b) => a.items[0].date.localeCompare(b.items[0].date) || a.items[0].start.localeCompare(b.items[0].start));
+  const hm = (t: string) => t.padStart(5, "0"); // "9:00" → "09:00" so times sort by clock, not by text
+  for (const g of groups) g.items.sort((a, b) => a.date.localeCompare(b.date) || hm(a.start).localeCompare(hm(b.start)));
+  return groups.sort((a, b) => a.items[0].date.localeCompare(b.items[0].date) || hm(a.items[0].start).localeCompare(hm(b.items[0].start)));
 }
 
 /** A list of bookings with a Cancel button each; used by My bookings and All bookings.
@@ -31,17 +32,20 @@ function groupBookings(bookings: Booking[]): Group[] {
 export function BookingList({ path, showWho, emptyText }: { path: string; showWho: boolean; emptyText: string }) {
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
   const load = useCallback(() => {
     api<Booking[]>("GET", path).then(setBookings).catch((e) => setError(e.message));
   }, [path]);
   useEffect(load, [load]);
 
-  async function run(label: string, request: () => Promise<unknown>) {
+  async function run(label: string, done: string, request: () => Promise<unknown>) {
     if (!window.confirm(label)) return;
     setError("");
+    setNotice("");
     try {
       await request();
+      setNotice(done);
       load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not cancel.");
@@ -49,10 +53,12 @@ export function BookingList({ path, showWho, emptyText }: { path: string; showWh
   }
 
   const cancelOne = (b: Booking) =>
-    run(`Cancel ${b.roomName} on ${b.date}, ${b.start}–${b.end}?`, () => api("DELETE", `/bookings/${b.id}`));
+    run(`Cancel ${b.roomName} on ${b.date}, ${b.start}–${b.end}?`, `Cancelled ${b.date}.`, () => api("DELETE", `/bookings/${b.id}`));
   const cancelSeries = (g: Group, active: number) =>
-    run(`Cancel the whole weekly series in ${g.items[0].roomName} (${active} ${active === 1 ? "date" : "dates"})?`, () =>
-      api("DELETE", `/bookings/series/${g.seriesId}`),
+    run(
+      `Cancel the whole weekly series in ${g.items[0].roomName} (${active} ${active === 1 ? "date" : "dates"})?`,
+      "Series cancelled.",
+      () => api("DELETE", `/bookings/series/${g.seriesId}`),
     );
 
   /** The action cell for one date: a Cancel button, or a note that an admin cancelled it. */
@@ -74,6 +80,7 @@ export function BookingList({ path, showWho, emptyText }: { path: string; showWh
   return (
     <>
       {error && <p role="alert" className="error">{error}</p>}
+      {notice && <p role="status" className="ok">{notice}</p>}
       <table>
         <thead>
           <tr>
@@ -118,7 +125,9 @@ export function BookingList({ path, showWho, emptyText }: { path: string; showWh
               {g.items.map((b) => (
                 <tr key={b.id} className={b.cancelledAt ? "series-date cancelled" : "series-date"}>
                   <td>{b.date}</td>
-                  <td colSpan={showWho ? 3 : 2} />
+                  <td />
+                  <td />
+                  {showWho && <td />}
                   <td>{dateAction(b)}</td>
                 </tr>
               ))}
