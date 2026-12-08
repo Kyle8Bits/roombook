@@ -33,3 +33,9 @@ export function overlaps(a: Range, b: Range): boolean {
 export function byStart(a: Range, b: Range): number {
   return (toMinutes(a.start) ?? 0) - (toMinutes(b.start) ?? 0);
 }
+
+/** The given date and each following week — `count` dates in all, as "YYYY-MM-DD". */
+export function weeklyDates(date: string, count: number): string[] {
+  const base = Date.parse(`${date}T00:00:00Z`);
+  return Array.from({ length: count }, (_, i) => new Date(base + i * 7 * 86_400_000).toISOString().slice(0, 10));
+}
