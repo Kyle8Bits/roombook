@@ -106,6 +106,16 @@ describe("weekly series", () => {
     expect(await active()).toHaveLength(0); // and gone from All bookings
   });
 
+  // Criterion 13
+  it("detects an overlap even across single- and double-digit hours", async () => {
+    expect((await book("member", { date: MON, start: "9:00", end: "11:00" })).statusCode).toBe(201);
+    const clash = await book("member2", { date: MON, start: "10:00", end: "10:30" }); // fully inside 9:00-11:00
+    expect(clash.statusCode).toBe(409);
+    const series = await book("member2", { date: MON, repeatWeeks: 3, start: "10:00", end: "10:30" });
+    expect(series.statusCode).toBe(409); // week 1 clashes with the 9:00-11:00 booking
+    expect(series.json().clashes.map((c: { date: string }) => c.date)).toContain(MON);
+  });
+
   // Criterion 12
   it("member can dismiss an admin-cancelled notice from their own list", async () => {
     const single = (await book("member", { date: "2026-04-06" })).json();

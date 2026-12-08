@@ -25,9 +25,11 @@ export function timeProblem(r: Range): string | null {
   return null;
 }
 
-/** Two ranges on the same day overlap when each starts before the other ends; touching ranges don't. */
+/** Two ranges on the same day overlap when each starts before the other ends; touching ranges don't.
+ *  Compared by minutes, not as strings, so "9:00" sorts before "10:00" (lexically it would not). */
 export function overlaps(a: Range, b: Range): boolean {
-  return a.start < b.end && b.start < a.end;
+  const mins = (t: string) => toMinutes(t) ?? 0;
+  return mins(a.start) < mins(b.end) && mins(b.start) < mins(a.end);
 }
 
 export function byStart(a: Range, b: Range): number {
