@@ -59,6 +59,73 @@ describe("rooms", () => {
   });
 });
 
+describe("room filters", () => {
+  // Seed rooms: Board room (floor 3, cap 12), Focus 1 (floor 2, cap 2), Focus 2 (floor 2, cap 2), Training (floor 1, cap 20).
+  const names = async (query: string) =>
+    (await call("member", "GET", `/api/rooms${query}`)).json().map((r: { name: string }) => r.name);
+
+  it("searches by name, case-insensitive substring", async () => {
+    expect(await names("?name=focus")).toEqual(["Focus 1", "Focus 2"]);
+    expect(await names("?name=BOARD")).toEqual(["Board room"]);
+    expect(await names("?name=")).toHaveLength(4);
+  });
+
+  it("folds Unicode case in the name search, not just ASCII", async () => {
+    await call("admin", "POST", "/api/rooms", { name: "Phòng Họp", floor: 5, capacity: 8 });
+    expect(await names("?name=PHÒNG")).toEqual(["Phòng Họp"]);
+    expect(await names("?name=họp")).toEqual(["Phòng Họp"]);
+  });
+
+  it("filters by minimum capacity and by floor", async () => {
+    expect(await names("?minCapacity=10")).toEqual(["Board room", "Training"]);
+    expect(await names("?floor=2")).toEqual(["Focus 1", "Focus 2"]);
+  });
+
+  it("combines filters with AND", async () => {
+    expect(await names("?floor=2&minCapacity=2&name=focus")).toEqual(["Focus 1", "Focus 2"]);
+    expect(await names("?floor=2&minCapacity=3")).toEqual([]);
+  });
+
+  it("keeps only rooms free in the slot; touching bookings don't exclude a room", async () => {
+    await book("member", 1, "10:00", "11:00"); // Board room booked 10:00-11:00 on 2026-03-02
+    expect(await names("?date=2026-03-02&start=10:30&end=11:30")).toEqual(["Focus 1", "Focus 2", "Training"]);
+    expect(await names("?date=2026-03-02&start=11:00&end=12:00")).toEqual(["Board room", "Focus 1", "Focus 2", "Training"]);
+    expect(await names("?date=2026-03-03&start=10:30&end=11:30")).toHaveLength(4); // a different day is unaffected
+  });
+
+  it("combines free-between with the other filters", async () => {
+    await book("member", 2, "9:00", "10:00"); // Focus 1 (floor 2) booked 9:00-10:00
+    expect(await names("?floor=2&date=2026-03-02&start=9:30&end=10:30")).toEqual(["Focus 2"]);
+  });
+
+  it("computes overlap by minutes, not by string order, across the 9:00/10:00 boundary", async () => {
+    await book("member", 1, "9:00", "10:00"); // Board room booked 9:00-10:00
+    // A string compare ("9:00" < "12:00" is false) would wrongly call the room free for 8:00-12:00.
+    expect(await names("?date=2026-03-02&start=8:00&end=12:00")).not.toContain("Board room");
+  });
+
+  it("rejects bad or partial filter params with 400", async () => {
+    expect((await call("member", "GET", "/api/rooms?minCapacity=lots")).statusCode).toBe(400);
+    expect((await call("member", "GET", "/api/rooms?minCapacity=0")).statusCode).toBe(400); // below the minimum of 1
+    expect((await call("member", "GET", "/api/rooms?minCapacity=-1")).statusCode).toBe(400); // negative capacity is nonsense
+    expect((await call("member", "GET", "/api/rooms?floor=two")).statusCode).toBe(400);
+    expect((await call("member", "GET", "/api/rooms?date=2026-03-02")).statusCode).toBe(400); // partial free-between
+    expect((await call("member", "GET", "/api/rooms?date=2026-02-30&start=10:00&end=11:00")).statusCode).toBe(400); // impossible calendar date
+    expect((await call("member", "GET", "/api/rooms?date=2026-03-02&start=10:15&end=11:00")).statusCode).toBe(400); // off the half hour
+    expect((await call("member", "GET", "/api/rooms?date=2026-03-02&start=12:00&end=11:00")).statusCode).toBe(400); // end before start
+  });
+
+  it("lists every room in name order when no filters are given, for both roles", async () => {
+    expect(await names("")).toEqual(["Board room", "Focus 1", "Focus 2", "Training"]);
+    expect((await call("admin", "GET", "/api/rooms")).json().map((r: { name: string }) => r.name)).toEqual([
+      "Board room",
+      "Focus 1",
+      "Focus 2",
+      "Training",
+    ]);
+  });
+});
+
 describe("bookings", () => {
   it("refuses an overlapping booking of the same room", async () => {
     expect((await book("member", 1, "10:00", "11:00")).statusCode).toBe(201);
