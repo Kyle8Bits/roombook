@@ -1,15 +1,18 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import { type Booking, type Room, api, today } from "../api";
-import { TimeSelect } from "../components/TimeSelect";
+import { TimeSelect, normTime } from "../components/TimeSelect";
 
 export function RoomPage() {
   const id = Number(useParams().id);
+  // When arriving from a "free between" search, open on the day and slot that was searched, not today.
+  const [params] = useSearchParams();
+  const askedDate = params.get("date");
   const [room, setRoom] = useState<Room | null>(null);
-  const [date, setDate] = useState(today());
+  const [date, setDate] = useState(askedDate && /^\d{4}-\d{2}-\d{2}$/.test(askedDate) ? askedDate : today());
   const [bookings, setBookings] = useState<Booking[] | null>(null);
-  const [start, setStart] = useState("10:00");
-  const [end, setEnd] = useState("11:00");
+  const [start, setStart] = useState(normTime(params.get("start"), "10:00"));
+  const [end, setEnd] = useState(normTime(params.get("end"), "11:00"));
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 

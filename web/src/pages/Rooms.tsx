@@ -2,7 +2,7 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { type Room, api } from "../api";
 import { useAuth } from "../auth";
-import { TimeSelect } from "../components/TimeSelect";
+import { TIMES, TimeSelect, normTime } from "../components/TimeSelect";
 
 type Draft = { name: string; floor: string; capacity: string };
 const EMPTY: Draft = { name: "", floor: "", capacity: "" };
@@ -38,29 +38,34 @@ const toBody = (d: Draft) => ({ name: d.name, floor: Number(d.floor), capacity: 
 type Filters = { q: string; minCapacity: string; floor: string; date: string; start: string; end: string };
 const NO_FILTERS: Filters = { q: "", minCapacity: "", floor: "", date: "", start: "9:00", end: "10:00" };
 
-/** Seed the filters from the URL; a shared link or a reload reproduces the same result. */
+const isDateStr = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
+// A free-between slot is usable only when both times are on the app's half-hour grid and the end is after the start.
+const isValidSlot = (start: string, end: string) => TIMES.includes(start) && TIMES.includes(end) && TIMES.indexOf(end) > TIMES.indexOf(start);
+
+/** Seed the filters from the URL, dropping any part that can't be represented, so a shared link or a reload
+ *  reproduces the same result and a bad hand-edited link just loses the bad part. */
 function fromParams(params: URLSearchParams): Filters {
+  const rawFloor = params.get("floor") ?? "";
+  const rawDate = params.get("date") ?? "";
   return {
     q: params.get("q") ?? "",
     minCapacity: params.get("minCapacity") ?? "",
-    floor: params.get("floor") ?? "",
-    date: params.get("date") ?? "",
-    start: params.get("start") || NO_FILTERS.start,
-    end: params.get("end") || NO_FILTERS.end,
+    floor: rawFloor !== "" && Number.isInteger(Number(rawFloor)) ? String(Number(rawFloor)) : "",
+    date: isDateStr(rawDate) ? rawDate : "",
+    start: normTime(params.get("start"), NO_FILTERS.start),
+    end: normTime(params.get("end"), NO_FILTERS.end),
   };
 }
 
-/**
- * The query string for the API (and the address bar), keeping only the filters that are actually set and
- * well-formed, so the page never sends junk and a bad hand-edited link just drops the bad part.
- */
+/** The query string for the API (and the address bar), keeping only the filters that are set and well-formed,
+ *  so the page never sends junk the API would reject. */
 function buildQuery(f: Filters): string {
   const p = new URLSearchParams();
   if (f.q.trim()) p.set("q", f.q.trim());
   const cap = Number(f.minCapacity);
   if (f.minCapacity.trim() && Number.isInteger(cap) && cap >= 1) p.set("minCapacity", String(cap));
-  if (f.floor !== "") p.set("floor", f.floor);
-  if (f.date) {
+  if (f.floor !== "" && Number.isInteger(Number(f.floor))) p.set("floor", String(Number(f.floor)));
+  if (isDateStr(f.date) && isValidSlot(f.start, f.end)) {
     p.set("date", f.date);
     p.set("start", f.start);
     p.set("end", f.end);
@@ -77,35 +82,46 @@ export function Rooms() {
   const [allRooms, setAllRooms] = useState<Room[]>([]);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
+  const [tick, setTick] = useState(0);
 
   const query = buildQuery(form);
   const hasFilters = query !== "";
-  const floors = [...new Set(allRooms.map((r) => r.floor))].sort((a, b) => a - b);
+  const freeActive = isDateStr(form.date) && isValidSlot(form.start, form.end);
+  const clearFilters = () => setForm(NO_FILTERS);
 
-  // All rooms, unfiltered: the floor options and the "no rooms at all" state come from this.
+  // The floors to choose from: those the rooms use, plus whatever floor the URL asked for (so the control
+  // always shows the floor that is actually applied, even one no room sits on).
+  const floors = [...new Set(allRooms.map((r) => r.floor))];
+  const chosenFloor = Number(form.floor);
+  if (form.floor !== "" && Number.isInteger(chosenFloor) && !floors.includes(chosenFloor)) floors.push(chosenFloor);
+  floors.sort((a, b) => a - b);
+
+  // All rooms, unfiltered: the floor options come from this.
   const loadAll = useCallback(() => {
     api<Room[]>("GET", "/rooms").then(setAllRooms).catch((e) => setError(e.message));
   }, []);
   useEffect(loadAll, [loadAll]);
 
-  const loadFiltered = useCallback((q: string) => {
-    setError("");
-    api<Room[]>("GET", `/rooms${q ? `?${q}` : ""}`).then(setRooms).catch((e) => setError(e.message));
-  }, []);
-
   // Keep the address in step with the filters and fetch the matching rooms. Debounced so typing a name
-  // doesn't refetch on every keystroke; the list is not blanked between fetches, only on first load.
+  // doesn't refetch on every keystroke; `live` drops a stale response so an older request can't overwrite a
+  // newer one; the list is not blanked between fetches, only on first load. `tick` re-runs it after an edit.
+  // setParams is intentionally left out of the deps: its identity changes when the URL updates, which would
+  // otherwise fire a second identical fetch for every change.
   useEffect(() => {
+    let live = true;
     const t = setTimeout(() => {
       setParams(query, { replace: true });
-      loadFiltered(query);
+      api<Room[]>("GET", `/rooms${query ? `?${query}` : ""}`)
+        .then((r) => { if (live) { setRooms(r); setError(""); } })
+        .catch((e) => { if (live) setError(e instanceof Error ? e.message : "Could not load rooms."); });
     }, 250);
-    return () => clearTimeout(t);
-  }, [query, setParams, loadFiltered]);
+    return () => { live = false; clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, tick]);
 
   const refresh = () => {
     loadAll();
-    loadFiltered(query);
+    setTick((n) => n + 1);
   };
 
   async function remove(room: Room) {
@@ -117,6 +133,10 @@ export function Rooms() {
       setError(e instanceof Error ? e.message : "Could not delete the room.");
     }
   }
+
+  // Carry the free-between day and slot into the room so booking opens on the day the search was about.
+  const roomQuery = freeActive ? `?date=${form.date}&start=${encodeURIComponent(form.start)}&end=${encodeURIComponent(form.end)}` : "";
+  const showEmpty = rooms !== null && rooms.length === 0;
 
   return (
     <section>
@@ -143,25 +163,25 @@ export function Rooms() {
           <TimeSelect id="free-from" label="Free from" value={form.start} onChange={(start) => setForm({ ...form, start })} />
           <TimeSelect id="free-until" label="Free until" value={form.end} onChange={(end) => setForm({ ...form, end })} />
         </fieldset>
-        {hasFilters && rooms !== null && rooms.length > 0 && (
-          <button type="button" onClick={() => setForm(NO_FILTERS)}>Clear filters</button>
-        )}
+        {hasFilters && !showEmpty && <button type="button" onClick={clearFilters}>Clear filters</button>}
       </form>
 
+      {form.date && !freeActive && <p role="alert" className="error">The end time must be after the start time.</p>}
+      {freeActive && <p className="muted">Showing rooms free on {form.date} from {form.start} to {form.end}.</p>}
       {error && <p role="alert" className="error">{error}</p>}
 
-      {!rooms ? (
+      {rooms === null && !error ? (
         <p className="muted">Loading rooms…</p>
-      ) : rooms.length === 0 ? (
+      ) : showEmpty ? (
         hasFilters ? (
           <div className="empty">
             <p className="muted">No rooms match your filters.</p>
-            <button type="button" onClick={() => setForm(NO_FILTERS)}>Clear filters</button>
+            <button type="button" onClick={clearFilters}>Clear filters</button>
           </div>
         ) : (
           <p className="muted">No rooms yet.</p>
         )
-      ) : (
+      ) : rooms !== null ? (
         <table>
           <thead>
             <tr>
@@ -190,7 +210,7 @@ export function Rooms() {
                 </tr>
               ) : (
                 <tr key={room.id}>
-                  <td><Link to={`/rooms/${room.id}`}>{room.name}</Link></td>
+                  <td><Link to={`/rooms/${room.id}${roomQuery}`}>{room.name}</Link></td>
                   <td>{room.floor}</td>
                   <td>{room.capacity}</td>
                   {isAdmin && (
@@ -204,7 +224,7 @@ export function Rooms() {
             )}
           </tbody>
         </table>
-      )}
+      ) : null}
       {isAdmin && (
         <>
           <h2>Add a room</h2>
