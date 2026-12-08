@@ -67,6 +67,25 @@ describe("bookings", () => {
     expect(clash.json().error).toContain("10:00 to 11:00");
   });
 
+  it("refuses an overlapping morning booking of the same room", async () => {
+    // Single-digit morning hours: "9:00" sorts after "10:30" as a string, so a lexical compare missed these.
+    expect((await book("member", 1, "9:00", "10:00")).statusCode).toBe(201);
+    const clash = await book("member2", 1, "9:30", "10:30");
+    expect(clash.statusCode).toBe(409);
+    expect(clash.json().error).toContain("9:00 to 10:00");
+    // Mixed single/double-digit hours: an existing 9:00–11:00 clashes with a new 10:00–10:30.
+    expect((await book("member", 2, "9:00", "11:00")).statusCode).toBe(201);
+    expect((await book("member2", 2, "10:00", "10:30")).statusCode).toBe(409);
+  });
+
+  it("accepts touching and non-overlapping morning bookings", async () => {
+    // Touching ranges are fine, and so are adjacent non-overlapping ones, even at single-digit hours.
+    expect((await book("member", 1, "9:00", "10:00")).statusCode).toBe(201);
+    expect((await book("member2", 1, "10:00", "11:00")).statusCode).toBe(201);
+    expect((await book("member", 2, "8:00", "9:00")).statusCode).toBe(201);
+    expect((await book("member2", 2, "9:00", "10:00")).statusCode).toBe(201);
+  });
+
   it("accepts touching bookings and the same time in another room", async () => {
     expect((await book("member", 1, "13:00", "14:00")).statusCode).toBe(201);
     expect((await book("member2", 1, "14:00", "15:30")).statusCode).toBe(201);
