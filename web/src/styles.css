@@ -30,3 +30,8 @@ td button { margin-right: 8px; }
 .muted { color: var(--muted); }
 .error { color: var(--error); }
 .ok { color: var(--ok); }
+.series-head td { font-weight: 600; border-bottom: none; }
+.series-date td:first-child { padding-left: 24px; color: var(--muted); font-weight: normal; }
+.series td { border-bottom: none; }
+.series tr:last-child td { border-bottom: 1px solid var(--line); }
+.cancelled td:first-child { text-decoration: line-through; }
