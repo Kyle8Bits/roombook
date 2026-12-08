@@ -1,0 +1,10 @@
+{
+  "name": "roombook",
+  "private": true,
+  "workspaces": ["api", "web"],
+  "scripts": {
+    "test": "npm test -w api",
+    "typecheck": "npm run typecheck -w api && npm run typecheck -w web",
+    "build": "npm run build -w web"
+  }
+}
