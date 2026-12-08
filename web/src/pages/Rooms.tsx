@@ -1,7 +1,8 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { type Room, api } from "../api";
 import { useAuth } from "../auth";
+import { TimeSelect } from "../components/TimeSelect";
 
 type Draft = { name: string; floor: string; capacity: string };
 const EMPTY: Draft = { name: "", floor: "", capacity: "" };
@@ -33,23 +34,85 @@ function RoomForm({ initial, submitLabel, onSave, onCancel }: { initial: Draft; 
 
 const toBody = (d: Draft) => ({ name: d.name, floor: Number(d.floor), capacity: Number(d.capacity) });
 
+// The filter controls, as plain strings (what the inputs hold and what goes in the URL).
+type Filters = { q: string; minCapacity: string; floor: string; date: string; start: string; end: string };
+const NO_FILTERS: Filters = { q: "", minCapacity: "", floor: "", date: "", start: "9:00", end: "10:00" };
+
+/** Seed the filters from the URL; a shared link or a reload reproduces the same result. */
+function fromParams(params: URLSearchParams): Filters {
+  return {
+    q: params.get("q") ?? "",
+    minCapacity: params.get("minCapacity") ?? "",
+    floor: params.get("floor") ?? "",
+    date: params.get("date") ?? "",
+    start: params.get("start") || NO_FILTERS.start,
+    end: params.get("end") || NO_FILTERS.end,
+  };
+}
+
+/**
+ * The query string for the API (and the address bar), keeping only the filters that are actually set and
+ * well-formed, so the page never sends junk and a bad hand-edited link just drops the bad part.
+ */
+function buildQuery(f: Filters): string {
+  const p = new URLSearchParams();
+  if (f.q.trim()) p.set("q", f.q.trim());
+  const cap = Number(f.minCapacity);
+  if (f.minCapacity.trim() && Number.isInteger(cap) && cap >= 1) p.set("minCapacity", String(cap));
+  if (f.floor !== "") p.set("floor", f.floor);
+  if (f.date) {
+    p.set("date", f.date);
+    p.set("start", f.start);
+    p.set("end", f.end);
+  }
+  return p.toString();
+}
+
 export function Rooms() {
   const { user } = useAuth();
+  const isAdmin = user?.role === "admin";
+  const [, setParams] = useSearchParams();
+  const [form, setForm] = useState<Filters>(() => fromParams(new URLSearchParams(window.location.search)));
   const [rooms, setRooms] = useState<Room[] | null>(null);
+  const [allRooms, setAllRooms] = useState<Room[]>([]);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
-  const isAdmin = user?.role === "admin";
 
-  const load = useCallback(() => {
-    api<Room[]>("GET", "/rooms").then(setRooms).catch((e) => setError(e.message));
+  const query = buildQuery(form);
+  const hasFilters = query !== "";
+  const floors = [...new Set(allRooms.map((r) => r.floor))].sort((a, b) => a - b);
+
+  // All rooms, unfiltered: the floor options and the "no rooms at all" state come from this.
+  const loadAll = useCallback(() => {
+    api<Room[]>("GET", "/rooms").then(setAllRooms).catch((e) => setError(e.message));
   }, []);
-  useEffect(load, [load]);
+  useEffect(loadAll, [loadAll]);
+
+  const loadFiltered = useCallback((q: string) => {
+    setError("");
+    api<Room[]>("GET", `/rooms${q ? `?${q}` : ""}`).then(setRooms).catch((e) => setError(e.message));
+  }, []);
+
+  // Keep the address in step with the filters and fetch the matching rooms. Debounced so typing a name
+  // doesn't refetch on every keystroke; the list is not blanked between fetches, only on first load.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setParams(query, { replace: true });
+      loadFiltered(query);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [query, setParams, loadFiltered]);
+
+  const refresh = () => {
+    loadAll();
+    loadFiltered(query);
+  };
 
   async function remove(room: Room) {
     if (!window.confirm(`Delete ${room.name} and all its bookings?`)) return;
     try {
       await api("DELETE", `/rooms/${room.id}`);
-      load();
+      refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not delete the room.");
     }
@@ -58,9 +121,46 @@ export function Rooms() {
   return (
     <section>
       <h1>Rooms</h1>
+
+      <form className="row filters" role="search" aria-label="Find a room" onSubmit={(e) => e.preventDefault()}>
+        <input aria-label="Search by name" placeholder="Search by name" value={form.q} onChange={(e) => setForm({ ...form, q: e.target.value })} />
+        <input aria-label="Minimum capacity" placeholder="Min capacity" type="number" min={1} value={form.minCapacity} onChange={(e) => setForm({ ...form, minCapacity: e.target.value })} />
+        <label htmlFor="floor-filter">
+          Floor
+          <select id="floor-filter" aria-label="Filter by floor" value={form.floor} onChange={(e) => setForm({ ...form, floor: e.target.value })}>
+            <option value="">Any floor</option>
+            {floors.map((f) => (
+              <option key={f} value={String(f)}>{f}</option>
+            ))}
+          </select>
+        </label>
+        <fieldset className="free-between">
+          <legend>Free between</legend>
+          <label htmlFor="free-on">
+            On
+            <input id="free-on" aria-label="Free on" type="date" value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+          </label>
+          <TimeSelect id="free-from" label="Free from" value={form.start} onChange={(start) => setForm({ ...form, start })} />
+          <TimeSelect id="free-until" label="Free until" value={form.end} onChange={(end) => setForm({ ...form, end })} />
+        </fieldset>
+        {hasFilters && rooms !== null && rooms.length > 0 && (
+          <button type="button" onClick={() => setForm(NO_FILTERS)}>Clear filters</button>
+        )}
+      </form>
+
       {error && <p role="alert" className="error">{error}</p>}
+
       {!rooms ? (
         <p className="muted">Loading rooms…</p>
+      ) : rooms.length === 0 ? (
+        hasFilters ? (
+          <div className="empty">
+            <p className="muted">No rooms match your filters.</p>
+            <button type="button" onClick={() => setForm(NO_FILTERS)}>Clear filters</button>
+          </div>
+        ) : (
+          <p className="muted">No rooms yet.</p>
+        )
       ) : (
         <table>
           <thead>
@@ -82,7 +182,7 @@ export function Rooms() {
                       onSave={async (d) => {
                         await api("PUT", `/rooms/${room.id}`, toBody(d));
                         setEditing(null);
-                        load();
+                        refresh();
                       }}
                       onCancel={() => setEditing(null)}
                     />
@@ -108,7 +208,7 @@ export function Rooms() {
       {isAdmin && (
         <>
           <h2>Add a room</h2>
-          <RoomForm initial={EMPTY} submitLabel="Add room" onSave={async (d) => { await api("POST", "/rooms", toBody(d)); load(); }} />
+          <RoomForm initial={EMPTY} submitLabel="Add room" onSave={async (d) => { await api("POST", "/rooms", toBody(d)); refresh(); }} />
         </>
       )}
     </section>
