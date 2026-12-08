@@ -1,10 +1,11 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { byStart, isDate } from "../time.js";
+import { type Range, byStart, isDate, timeProblem, toMinutes } from "../time.js";
 
 type RoomBody = { name?: unknown; floor?: unknown; capacity?: unknown };
 type Params = { id: string };
+type RoomQuery = { name?: string; minCapacity?: string; floor?: string; date?: string; start?: string; end?: string };
 
 /** The room fields from a request body, or a message saying what's wrong. */
 function roomFields(body: RoomBody | undefined): { name: string; floor: number; capacity: number } | string {
@@ -16,12 +17,72 @@ function roomFields(body: RoomBody | undefined): { name: string; floor: number; 
   return { name, floor: floor as number, capacity: capacity as number };
 }
 
+/** A query param as a whole number, null when it's absent/blank, or "invalid" when it isn't a whole number. */
+function intParam(v: unknown): number | null | "invalid" {
+  if (v === undefined || v === "") return null;
+  if (typeof v !== "string" || !/^-?\d+$/.test(v.trim())) return "invalid";
+  return Number(v.trim());
+}
+
+/**
+ * Whether two ranges on the same day overlap, comparing by minutes so the 9:xx/10:xx boundary is correct
+ * (times are stored unpadded, e.g. "9:30", so a string compare would be wrong). Touching ranges don't overlap.
+ * An unparseable stored time is treated as overlapping, so a room is never shown as free when we can't tell.
+ */
+function minutesOverlap(a: Range, b: Range): boolean {
+  const as = toMinutes(a.start);
+  const ae = toMinutes(a.end);
+  const bs = toMinutes(b.start);
+  const be = toMinutes(b.end);
+  if (as === null || ae === null || bs === null || be === null) return true;
+  return as < be && bs < ae;
+}
+
 export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
   const getRoom = db.prepare("SELECT id, name, floor, capacity FROM rooms WHERE id = ?");
 
-  app.get("/api/rooms", async (req, reply) => {
+  app.get<{ Querystring: RoomQuery }>("/api/rooms", async (req, reply) => {
     if (!requireUser(req, reply)) return reply;
-    return db.prepare("SELECT id, name, floor, capacity FROM rooms ORDER BY name").all();
+    const q = req.query;
+
+    // Name (case-insensitive substring), minimum capacity and floor narrow the list in SQL; filters combine (AND).
+    const where: string[] = [];
+    const args: (string | number)[] = [];
+    const name = typeof q.name === "string" ? q.name.trim() : "";
+    if (name) {
+      where.push("instr(lower(name), lower(?)) > 0");
+      args.push(name);
+    }
+    const minCapacity = intParam(q.minCapacity);
+    if (minCapacity === "invalid") return reply.code(400).send({ error: "Minimum capacity must be a whole number." });
+    if (minCapacity !== null) {
+      where.push("capacity >= ?");
+      args.push(minCapacity);
+    }
+    const floor = intParam(q.floor);
+    if (floor === "invalid") return reply.code(400).send({ error: "Floor must be a whole number." });
+    if (floor !== null) {
+      where.push("floor = ?");
+      args.push(floor);
+    }
+    const sql = `SELECT id, name, floor, capacity FROM rooms${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY name`;
+    let rooms = db.prepare(sql).all(...args) as { id: number; name: string; floor: number; capacity: number }[];
+
+    // "Free between": a date with a start and an end keeps only rooms with no booking overlapping that slot.
+    if (q.date !== undefined || q.start !== undefined || q.end !== undefined) {
+      if (!isDate(q.date) || typeof q.start !== "string" || typeof q.end !== "string") {
+        return reply.code(400).send({ error: "To find free rooms, choose a date, a start time and an end time." });
+      }
+      const problem = timeProblem({ start: q.start, end: q.end });
+      if (problem) return reply.code(400).send({ error: problem });
+      const slot: Range = { start: q.start, end: q.end };
+      const dayBookings = db
+        .prepare("SELECT room_id AS roomId, start_time AS start, end_time AS end FROM bookings WHERE date = ?")
+        .all(q.date) as (Range & { roomId: number })[];
+      const busy = new Set(dayBookings.filter((b) => minutesOverlap(b, slot)).map((b) => b.roomId));
+      rooms = rooms.filter((r) => !busy.has(r.id));
+    }
+    return rooms;
   });
 
   app.get<{ Params: Params }>("/api/rooms/:id", async (req, reply) => {

@@ -4,13 +4,21 @@ export const TIMES = Array.from({ length: 25 }, (_, i) => {
   return `${Math.floor(minutes / 60)}:${minutes % 60 === 0 ? "00" : "30"}`;
 });
 
-type Props = { id: string; label: string; value: string; onChange: (value: string) => void };
+type Props = {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  /** Prepend a blank option so the select can be left unset (used by the Rooms filter). */
+  emptyLabel?: string;
+};
 
-export function TimeSelect({ id, label, value, onChange }: Props) {
+export function TimeSelect({ id, label, value, onChange, emptyLabel }: Props) {
   return (
     <label htmlFor={id}>
       {label}
       <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
+        {emptyLabel !== undefined && <option value="">{emptyLabel}</option>}
         {TIMES.map((t) => (
           <option key={t} value={t}>
             {t}
