@@ -70,7 +70,8 @@ export function BookingList({ path, showWho, emptyText }: { path: string; showWh
   if (bookings.length === 0) return <p className="muted">{emptyText}</p>;
 
   const groups = group(bookings);
-  const colSpan = showWho ? 5 : 4;
+  // Columns are Date, Time, Room, [Booked by], action. The series header spans all but the action cell.
+  const headSpan = showWho ? 4 : 3;
 
   return (
     <>
@@ -94,7 +95,7 @@ export function BookingList({ path, showWho, emptyText }: { path: string; showWh
                 key={g.key}
                 g={g}
                 showWho={showWho}
-                colSpan={colSpan}
+                headSpan={headSpan}
                 onCancelOne={cancelOne}
                 onCancelSeries={cancelSeries}
                 onDismiss={dismiss}
@@ -148,25 +149,26 @@ function Tombstone({ b, onDismiss }: { b: Booking; onDismiss: (b: Booking) => vo
 function SeriesRows({
   g,
   showWho,
-  colSpan,
+  headSpan,
   onCancelOne,
   onCancelSeries,
   onDismiss,
 }: {
   g: Group;
   showWho: boolean;
-  colSpan: number;
+  headSpan: number;
   onCancelOne: (b: Booking) => void;
   onCancelSeries: (g: Group) => void;
   onDismiss: (b: Booking) => void;
 }) {
   const first = g.bookings[0];
+  const last = g.bookings[g.bookings.length - 1];
   const hasActive = g.bookings.some((b) => !cancelledByAdmin(b));
   return (
     <>
       <tr>
-        <td colSpan={colSpan}>
-          <strong>Weekly series · {first.roomName}</strong> · {first.start}–{first.end}
+        <td colSpan={headSpan}>
+          <strong>Weekly series · {first.roomName}</strong> · {first.start}–{first.end} · {first.date} to {last.date}
           {showWho && <> · {first.userName} ({first.userEmail})</>}
         </td>
         <td>
@@ -179,8 +181,8 @@ function SeriesRows({
         <tr key={b.id}>
           <td>{b.date}</td>
           <td>{b.start}–{b.end}</td>
-          <td className="muted">↳ in series</td>
-          {showWho && <td />}
+          <td>{b.roomName}</td>
+          {showWho && <td>{b.userName}</td>}
           <td>
             {cancelledByAdmin(b) ? (
               <Tombstone b={b} onDismiss={onDismiss} />

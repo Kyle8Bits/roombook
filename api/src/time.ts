@@ -12,7 +12,10 @@ export function toMinutes(t: string): number | null {
 }
 
 export function isDate(d: unknown): d is string {
-  return typeof d === "string" && DATE.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
+  if (typeof d !== "string" || !DATE.test(d)) return false;
+  const ms = Date.parse(`${d}T00:00:00Z`);
+  // Reject impossible dates (e.g. 2027-02-30) that Date.parse silently rolls over to another day.
+  return !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === d;
 }
 
 /** Why a booking's times are not acceptable, or null when they are. */

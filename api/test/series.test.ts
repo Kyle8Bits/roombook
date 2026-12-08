@@ -116,6 +116,19 @@ describe("weekly series", () => {
     expect(series.json().clashes.map((c: { date: string }) => c.date)).toContain(MON);
   });
 
+  // Criterion 14
+  it("rejects impossible calendar dates on both the single and series paths", async () => {
+    for (const bad of ["2027-02-30", "2027-04-31", "2027-13-01"]) {
+      expect((await book("member", { date: bad })).statusCode).toBe(400);
+      expect((await book("member", { date: bad, repeatWeeks: 2 })).statusCode).toBe(400);
+    }
+    expect(await mine("member")).toHaveLength(0); // nothing booked under a rolled-over date
+    // a real date still works, and a series starting on it begins exactly on that date
+    const res = await book("member", { date: "2027-02-28", repeatWeeks: 2 });
+    expect(res.statusCode).toBe(201);
+    expect(res.json().bookings[0].date).toBe("2027-02-28");
+  });
+
   // Criterion 12
   it("member can dismiss an admin-cancelled notice from their own list", async () => {
     const single = (await book("member", { date: "2026-04-06" })).json();

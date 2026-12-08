@@ -97,7 +97,8 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
   app.delete<{ Params: { id: string } }>("/api/bookings/:id", async (req, reply) => {
     const user = requireUser(req, reply);
     if (!user) return reply;
-    const booking = db.prepare("SELECT user_id AS userId, cancelled_at AS cancelledAt FROM bookings WHERE id = ?").get(Number(req.params.id)) as
+    const id = Number(req.params.id);
+    const booking = db.prepare("SELECT user_id AS userId, cancelled_at AS cancelledAt FROM bookings WHERE id = ?").get(id) as
       | { userId: number; cancelledAt: string | null }
       | undefined;
     if (!booking) return reply.code(404).send({ error: "No such booking." });
@@ -106,11 +107,12 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
       return reply.code(403).send({ error: "You can only cancel your own bookings." });
     }
     if (isOwner) {
-      // The owner removes their own booking, or dismisses an admin-cancelled notice: the row goes either way.
-      db.prepare("DELETE FROM bookings WHERE id = ?").run(Number(req.params.id));
+      // The owner removes their own booking, or dismisses an admin-cancelled notice: the row goes either way
+      // (no cancelled_at guard here, unlike the series cancel() helper, so Dismiss can clear a tombstone).
+      db.prepare("DELETE FROM bookings WHERE id = ?").run(id);
     } else if (!booking.cancelledAt) {
       // An admin cancels someone else's active booking: keep a tombstone marked admin so the owner sees it.
-      db.prepare("UPDATE bookings SET cancelled_at = datetime('now'), cancelled_by = 'admin' WHERE id = ?").run(Number(req.params.id));
+      db.prepare("UPDATE bookings SET cancelled_at = datetime('now'), cancelled_by = 'admin' WHERE id = ?").run(id);
     }
     return reply.code(204).send();
   });
