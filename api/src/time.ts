@@ -33,3 +33,9 @@ export function overlaps(a: Range, b: Range): boolean {
 export function byStart(a: Range, b: Range): number {
   return (toMinutes(a.start) ?? 0) - (toMinutes(b.start) ?? 0);
 }
+
+/** `weeks` consecutive weekly dates starting at `date` (inclusive), as YYYY-MM-DD, in UTC so DST never shifts a day. */
+export function weeklyDates(date: string, weeks: number): string[] {
+  const start = Date.parse(`${date}T00:00:00Z`);
+  return Array.from({ length: weeks }, (_, k) => new Date(start + k * 7 * 86_400_000).toISOString().slice(0, 10));
+}

@@ -35,7 +35,7 @@ export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
     const rows = db
       .prepare(
         `SELECT b.id, b.date, b.start_time AS start, b.end_time AS end, b.user_id AS userId, u.name AS userName
-         FROM bookings b JOIN users u ON u.id = b.user_id WHERE b.room_id = ? AND b.date = ?`,
+         FROM bookings b JOIN users u ON u.id = b.user_id WHERE b.room_id = ? AND b.date = ? AND b.cancelled_at IS NULL`,
       )
       .all(Number(req.params.id), req.query.date) as { start: string; end: string }[];
     return rows.sort(byStart);
