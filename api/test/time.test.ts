@@ -24,4 +24,12 @@ describe("overlaps", () => {
     expect(overlaps({ start: "8:00", end: "9:00" }, { start: "10:00", end: "11:00" })).toBe(false);
     expect(overlaps({ start: "10:00", end: "11:00" }, { start: "8:00", end: "9:00" })).toBe(false);
   });
+
+  // A time off the half-hour grid can only come from corrupt or legacy data (timeProblem rejects it on
+  // the way in), but if one is ever stored we must not silently book over a range we cannot read.
+  it("fails closed: treats a range with an unreadable time as conflicting, never as non-overlapping", () => {
+    expect(overlaps({ start: "13:15", end: "14:15" }, { start: "13:30", end: "14:00" })).toBe(true);
+    expect(overlaps({ start: "9:15", end: "10:15" }, { start: "9:30", end: "10:00" })).toBe(true);
+    expect(overlaps({ start: "", end: "" }, { start: "8:00", end: "20:00" })).toBe(true);
+  });
 });
