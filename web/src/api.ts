@@ -11,6 +11,9 @@ export type Booking = {
   userId: number;
   userName: string;
   userEmail?: string;
+  seriesId?: number | null;
+  cancelledAt?: string | null;
+  cancelledBy?: "admin" | null;
 };
 
 export class ApiError extends Error {
