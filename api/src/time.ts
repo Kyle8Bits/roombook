@@ -25,9 +25,20 @@ export function timeProblem(r: Range): string | null {
   return null;
 }
 
-/** Two ranges on the same day overlap when each starts before the other ends; touching ranges don't. */
+/**
+ * Two ranges on the same day overlap when each starts before the other ends; touching ranges don't.
+ * Compared by minutes, not by the "H:MM" strings: times are stored unpadded ("9:00"), so a string
+ * order puts "9:00" after "10:00" and would miss morning clashes. A time off the half-hour grid can
+ * only come from corrupt or legacy data (timeProblem rejects it on the way in); such a range is
+ * treated as conflicting, so a booking is never silently written over a range we cannot read.
+ */
 export function overlaps(a: Range, b: Range): boolean {
-  return a.start < b.end && b.start < a.end;
+  const aStart = toMinutes(a.start);
+  const aEnd = toMinutes(a.end);
+  const bStart = toMinutes(b.start);
+  const bEnd = toMinutes(b.end);
+  if (aStart === null || aEnd === null || bStart === null || bEnd === null) return true;
+  return aStart < bEnd && bStart < aEnd;
 }
 
 export function byStart(a: Range, b: Range): number {

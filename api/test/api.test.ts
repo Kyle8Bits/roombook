@@ -67,6 +67,24 @@ describe("bookings", () => {
     expect(clash.json().error).toContain("10:00 to 11:00");
   });
 
+  it("refuses a morning booking that overlaps an existing one across the 10:00 boundary", async () => {
+    expect((await book("member", 1, "9:00", "11:00")).statusCode).toBe(201);
+    const clash = await book("member2", 1, "10:00", "12:00");
+    expect(clash.statusCode).toBe(409);
+    expect(clash.json().error).toContain("9:00 to 11:00");
+  });
+
+  it("still refuses an afternoon overlap of the same room", async () => {
+    expect((await book("member", 1, "13:00", "14:00")).statusCode).toBe(201);
+    expect((await book("member2", 1, "13:30", "15:00")).statusCode).toBe(409);
+  });
+
+  it("accepts touching and apart morning bookings of the same room", async () => {
+    expect((await book("member", 1, "8:00", "9:00")).statusCode).toBe(201);
+    expect((await book("member2", 1, "9:00", "10:00")).statusCode).toBe(201); // touches, does not overlap
+    expect((await book("member", 1, "10:00", "11:00")).statusCode).toBe(201); // apart
+  });
+
   it("accepts touching bookings and the same time in another room", async () => {
     expect((await book("member", 1, "13:00", "14:00")).statusCode).toBe(201);
     expect((await book("member2", 1, "14:00", "15:30")).statusCode).toBe(201);
