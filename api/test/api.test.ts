@@ -70,6 +70,12 @@ describe("room filters", () => {
     expect(await names("?name=")).toHaveLength(4);
   });
 
+  it("folds Unicode case in the name search, not just ASCII", async () => {
+    await call("admin", "POST", "/api/rooms", { name: "Phòng Họp", floor: 5, capacity: 8 });
+    expect(await names("?name=PHÒNG")).toEqual(["Phòng Họp"]);
+    expect(await names("?name=họp")).toEqual(["Phòng Họp"]);
+  });
+
   it("filters by minimum capacity and by floor", async () => {
     expect(await names("?minCapacity=10")).toEqual(["Board room", "Training"]);
     expect(await names("?floor=2")).toEqual(["Focus 1", "Focus 2"]);
@@ -100,8 +106,11 @@ describe("room filters", () => {
 
   it("rejects bad or partial filter params with 400", async () => {
     expect((await call("member", "GET", "/api/rooms?minCapacity=lots")).statusCode).toBe(400);
+    expect((await call("member", "GET", "/api/rooms?minCapacity=0")).statusCode).toBe(400); // below the minimum of 1
+    expect((await call("member", "GET", "/api/rooms?minCapacity=-1")).statusCode).toBe(400); // negative capacity is nonsense
     expect((await call("member", "GET", "/api/rooms?floor=two")).statusCode).toBe(400);
     expect((await call("member", "GET", "/api/rooms?date=2026-03-02")).statusCode).toBe(400); // partial free-between
+    expect((await call("member", "GET", "/api/rooms?date=2026-02-30&start=10:00&end=11:00")).statusCode).toBe(400); // impossible calendar date
     expect((await call("member", "GET", "/api/rooms?date=2026-03-02&start=10:15&end=11:00")).statusCode).toBe(400); // off the half hour
     expect((await call("member", "GET", "/api/rooms?date=2026-03-02&start=12:00&end=11:00")).statusCode).toBe(400); // end before start
   });

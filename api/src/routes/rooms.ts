@@ -19,9 +19,22 @@ function roomFields(body: RoomBody | undefined): { name: string; floor: number; 
 
 /** A query param as a whole number, null when it's absent/blank, or "invalid" when it isn't a whole number. */
 function intParam(v: unknown): number | null | "invalid" {
-  if (v === undefined || v === "") return null;
+  if (v === undefined || v === "" || (typeof v === "string" && v.trim() === "")) return null;
   if (typeof v !== "string" || !/^-?\d+$/.test(v.trim())) return "invalid";
   return Number(v.trim());
+}
+
+/**
+ * A real calendar date as "YYYY-MM-DD". Stricter than `isDate`, which accepts rolled-over values such as
+ * 2026-02-30 (V8's Date.parse turns it into 2026-03-02); the free-between filter rejects those.
+ */
+function isCalendarDate(v: unknown): v is string {
+  if (typeof v !== "string") return false;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return false;
+  const [y, mo, da] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, da));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === da;
 }
 
 /**
@@ -45,16 +58,13 @@ export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
     if (!requireUser(req, reply)) return reply;
     const q = req.query;
 
-    // Name (case-insensitive substring), minimum capacity and floor narrow the list in SQL; filters combine (AND).
+    // Minimum capacity and floor narrow the list in SQL; filters combine (AND). Name is matched below.
     const where: string[] = [];
     const args: (string | number)[] = [];
-    const name = typeof q.name === "string" ? q.name.trim() : "";
-    if (name) {
-      where.push("instr(lower(name), lower(?)) > 0");
-      args.push(name);
-    }
     const minCapacity = intParam(q.minCapacity);
-    if (minCapacity === "invalid") return reply.code(400).send({ error: "Minimum capacity must be a whole number." });
+    if (minCapacity === "invalid" || (typeof minCapacity === "number" && minCapacity < 1)) {
+      return reply.code(400).send({ error: "Minimum capacity must be a whole number of at least 1." });
+    }
     if (minCapacity !== null) {
       where.push("capacity >= ?");
       args.push(minCapacity);
@@ -68,9 +78,17 @@ export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
     const sql = `SELECT id, name, floor, capacity FROM rooms${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY name`;
     let rooms = db.prepare(sql).all(...args) as { id: number; name: string; floor: number; capacity: number }[];
 
+    // Name: case-insensitive substring, matched in JS so Unicode letters (accented, non-Latin) fold too
+    // (SQLite's lower() folds ASCII only).
+    const name = typeof q.name === "string" ? q.name.trim() : "";
+    if (name) {
+      const needle = name.toLowerCase();
+      rooms = rooms.filter((r) => r.name.toLowerCase().includes(needle));
+    }
+
     // "Free between": a date with a start and an end keeps only rooms with no booking overlapping that slot.
     if (q.date !== undefined || q.start !== undefined || q.end !== undefined) {
-      if (!isDate(q.date) || typeof q.start !== "string" || typeof q.end !== "string") {
+      if (!isCalendarDate(q.date) || typeof q.start !== "string" || typeof q.end !== "string") {
         return reply.code(400).send({ error: "To find free rooms, choose a date, a start time and an end time." });
       }
       const problem = timeProblem({ start: q.start, end: q.end });

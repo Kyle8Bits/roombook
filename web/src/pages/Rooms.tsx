@@ -34,11 +34,18 @@ function RoomForm({ initial, submitLabel, onSave, onCancel }: { initial: Draft; 
 
 const toBody = (d: Draft) => ({ name: d.name, floor: Number(d.floor), capacity: Number(d.capacity) });
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 // Read a URL param only when it's a value the controls can produce, so a hand-edited link never crashes the page.
-const intOrEmpty = (v: string | null) => (v && /^-?\d+$/.test(v) ? v : "");
+const intOrEmpty = (v: string | null) => (v && /^-?\d+$/.test(v) ? v : ""); // any whole number (floor)
+const posIntOrEmpty = (v: string | null) => (v && /^\d+$/.test(v) && Number(v) >= 1 ? v : ""); // >= 1 (capacity)
 const timeOrEmpty = (v: string | null) => (v && TIMES.includes(v) ? v : "");
-const dateOrEmpty = (v: string | null) => (v && DATE.test(v) ? v : "");
+function isCalendarDate(v: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
+  if (!m) return false;
+  const [y, mo, da] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, da));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === da;
+}
+const dateOrEmpty = (v: string | null) => (v && isCalendarDate(v) ? v : "");
 
 export function Rooms() {
   const { user } = useAuth();
@@ -51,7 +58,7 @@ export function Rooms() {
 
   // The filters live in the URL, so a reload or a shared link reproduces the same result.
   const name = params.get("name") ?? "";
-  const minCapacity = intOrEmpty(params.get("minCapacity"));
+  const minCapacity = posIntOrEmpty(params.get("minCapacity"));
   const floor = intOrEmpty(params.get("floor"));
   const date = dateOrEmpty(params.get("date"));
   const start = timeOrEmpty(params.get("start"));
@@ -118,7 +125,15 @@ export function Rooms() {
     }
   }
 
-  const freeHint = (date || start || end) && !freeReady ? "Pick a date, a start and an end time (end after start) to show only free rooms." : "";
+  const freeHint = freeReady
+    ? ""
+    : date && start && end
+      ? "The end time must be after the start time."
+      : date || start || end
+        ? "Pick a date, a start and an end time to show only free rooms."
+        : "";
+  // Spell out what the list is showing, so an active "free between" filter is visible even when the list looks unchanged.
+  const resultCount = `${rooms?.length ?? 0} ${rooms?.length === 1 ? "room" : "rooms"}${freeReady ? ` free on ${date}, ${start}–${end}` : ""}`;
   const clearButton = <button type="button" onClick={clearFilters}>Clear filters</button>;
 
   return (
@@ -155,9 +170,12 @@ export function Rooms() {
         </fieldset>
       </fieldset>
 
-      {error && <p role="alert" className="error">{error}</p>}
-
-      {!rooms ? (
+      {error ? (
+        <div className="empty">
+          <p role="alert" className="error">{error}</p>
+          {hasFilters && clearButton}
+        </div>
+      ) : !rooms ? (
         <p className="muted">Loading rooms…</p>
       ) : rooms.length === 0 ? (
         <div className="empty">
@@ -172,12 +190,10 @@ export function Rooms() {
         </div>
       ) : (
         <>
-          <p className="row" role="status" aria-live="polite">
-            <span className="muted">
-              {rooms.length} {rooms.length === 1 ? "room" : "rooms"}
-            </span>
+          <div className="row">
+            <p role="status" aria-live="polite" className="muted">{resultCount}</p>
             {hasFilters && clearButton}
-          </p>
+          </div>
           <table>
             <thead>
               <tr>
