@@ -102,3 +102,66 @@ describe("bookings", () => {
     expect((await call("admin", "GET", "/api/bookings")).json()).toHaveLength(1);
   });
 });
+
+describe("room filters", () => {
+  // Seed rooms (by the first migration): Board room (floor 3, cap 12), Focus 1 (floor 2, cap 2),
+  // Focus 2 (floor 2, cap 2), Training (floor 1, cap 20). GET /api/rooms orders by name.
+  const names = async (url: string) => (await call("member", "GET", url)).json().map((r: { name: string }) => r.name);
+
+  it("filters rooms by name, case-insensitively", async () => {
+    expect(await names("/api/rooms?q=focus")).toEqual(["Focus 1", "Focus 2"]);
+    expect(await names("/api/rooms?q=BOARD")).toEqual(["Board room"]);
+    expect(await names("/api/rooms?q=zzz")).toEqual([]);
+    // An empty q is no filter at all.
+    expect(await names("/api/rooms?q=")).toEqual(["Board room", "Focus 1", "Focus 2", "Training"]);
+  });
+
+  it("filters rooms by minimum capacity", async () => {
+    expect(await names("/api/rooms?minCapacity=10")).toEqual(["Board room", "Training"]);
+    expect(await names("/api/rooms?minCapacity=20")).toEqual(["Training"]);
+    expect(await names("/api/rooms?minCapacity=1")).toEqual(["Board room", "Focus 1", "Focus 2", "Training"]);
+  });
+
+  it("filters rooms by floor", async () => {
+    expect(await names("/api/rooms?floor=2")).toEqual(["Focus 1", "Focus 2"]);
+    expect(await names("/api/rooms?floor=1")).toEqual(["Training"]);
+    expect(await names("/api/rooms?floor=9")).toEqual([]);
+  });
+
+  it("keeps only rooms free in a time slot, touching counts as free", async () => {
+    const date = "2026-05-04";
+    expect((await book("member", 1, "10:00", "11:00", date)).statusCode).toBe(201); // Board room busy 10-11
+    // A slot overlapping the booking hides Board room; rooms with no booking remain.
+    expect(await names(`/api/rooms?date=${date}&start=10:30&end=11:30`)).toEqual(["Focus 1", "Focus 2", "Training"]);
+    // A slot that only touches the booking (starts exactly when it ends) leaves Board room free.
+    expect(await names(`/api/rooms?date=${date}&start=11:00&end=12:00`)).toContain("Board room");
+    // A slot that touches on the other side (ends exactly when it starts) is free too.
+    expect(await names(`/api/rooms?date=${date}&start=09:00&end=10:00`)).toContain("Board room");
+    // Overlap must be computed on minutes, not on the un-padded "H:MM" strings: a 09:00-10:00 booking
+    // overlaps a 09:30-10:30 slot even though "9:00" > "10:30" as strings.
+    expect((await book("member", 2, "9:00", "10:00", date)).statusCode).toBe(201); // Focus 1 busy 9-10
+    expect(await names(`/api/rooms?date=${date}&start=9:30&end=10:30`)).not.toContain("Focus 1");
+    // A booking on another day does not affect the slot.
+    expect(await names(`/api/rooms?date=2026-05-05&start=10:30&end=11:30`)).toContain("Board room");
+  });
+
+  it("combines filters with AND", async () => {
+    expect(await names("/api/rooms?floor=2&minCapacity=10")).toEqual([]); // floor 2 rooms seat only 2
+    expect(await names("/api/rooms?q=focus&floor=2")).toEqual(["Focus 1", "Focus 2"]);
+    expect(await names("/api/rooms?q=focus&floor=3")).toEqual([]);
+    const date = "2026-05-04";
+    await book("member", 2, "10:00", "11:00", date); // Focus 1 busy
+    expect(await names(`/api/rooms?floor=2&date=${date}&start=10:00&end=11:00`)).toEqual(["Focus 2"]);
+  });
+
+  it("rejects malformed or partial filter params", async () => {
+    expect((await call("member", "GET", "/api/rooms?minCapacity=abc")).statusCode).toBe(400);
+    expect((await call("member", "GET", "/api/rooms?minCapacity=0")).statusCode).toBe(400);
+    expect((await call("member", "GET", "/api/rooms?floor=1.5")).statusCode).toBe(400);
+    expect((await call("member", "GET", "/api/rooms?date=2026-05-04&start=10:00")).statusCode).toBe(400); // no end
+    expect((await call("member", "GET", "/api/rooms?start=10:00&end=11:00")).statusCode).toBe(400); // no date
+    expect((await call("member", "GET", "/api/rooms?date=2026-05-04&start=10:15&end=11:00")).statusCode).toBe(400); // off the half hour
+    expect((await call("member", "GET", "/api/rooms?date=2026-05-04&start=11:00&end=10:00")).statusCode).toBe(400); // end before start
+    expect((await call("member", "GET", "/api/rooms?date=notadate&start=10:00&end=11:00")).statusCode).toBe(400);
+  });
+});

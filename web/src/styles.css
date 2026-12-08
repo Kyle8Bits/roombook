@@ -30,3 +30,7 @@ td button { margin-right: 8px; }
 .muted { color: var(--muted); }
 .error { color: var(--error); }
 .ok { color: var(--ok); }
+.filters { border-bottom: 1px solid var(--line); padding-bottom: 16px; }
+.filters fieldset.free-between { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 0; border: 1px solid var(--line); border-radius: 8px; padding: 4px 12px 10px; }
+.filters fieldset.free-between legend { font-size: 13px; color: var(--muted); padding: 0 4px; }
+.empty { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px 0; }
