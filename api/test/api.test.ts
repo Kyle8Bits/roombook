@@ -68,7 +68,7 @@ describe("bookings", () => {
   });
 
   it("refuses an overlapping morning booking of the same room", async () => {
-    // Single-digit morning hours: "9:00" sorts after "10:30" as a string, so a lexical compare missed these.
+    // The morning double-booking regression: single-digit hours (see overlaps() in time.ts).
     expect((await book("member", 1, "9:00", "10:00")).statusCode).toBe(201);
     const clash = await book("member2", 1, "9:30", "10:30");
     expect(clash.statusCode).toBe(409);
