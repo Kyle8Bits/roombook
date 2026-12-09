@@ -1,33 +1,80 @@
-import { useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { type Booking, api } from "../api";
 
-/** One row of the list: a single booking, or every date of a weekly series. */
-type Item = { key: string; seriesId: number | null; bookings: Booking[] };
+/** A list item: a single booking, or every date of one weekly series. */
+type Item = Booking | Booking[];
 
 /** Groups a series' dates into one item, placed where its first date falls; the API lists bookings by date. */
 function toItems(bookings: Booking[]): Item[] {
   const items: Item[] = [];
-  const bySeries = new Map<number, Item>();
+  const bySeries = new Map<number, Booking[]>();
   for (const b of bookings) {
     if (!b.seriesId) {
-      items.push({ key: `b${b.id}`, seriesId: null, bookings: [b] });
+      items.push(b);
       continue;
     }
-    let item = bySeries.get(b.seriesId);
-    if (!item) {
-      item = { key: `s${b.seriesId}`, seriesId: b.seriesId, bookings: [] };
-      bySeries.set(b.seriesId, item);
-      items.push(item);
+    let dates = bySeries.get(b.seriesId);
+    if (!dates) {
+      dates = [];
+      bySeries.set(b.seriesId, dates);
+      items.push(dates);
     }
-    item.bookings.push(b);
+    dates.push(b);
   }
   return items;
 }
 
-const CANCELLED_BY_ADMIN = "Cancelled by an admin";
+const cancelledByAdmin = <span className="muted">Cancelled by an admin</span>;
 
-/** A list of bookings with Cancel buttons; a weekly series is one row. Used by My bookings and All bookings. */
-export function BookingList({ path, showWho, emptyText }: { path: string; showWho: boolean; emptyText: string }) {
+type Cancel = (question: string, url: string) => void;
+const cancelOne = (cancel: Cancel, b: Booking) => cancel(`Cancel ${b.roomName} on ${b.date}, ${b.start}–${b.end}?`, `/bookings/${b.id}`);
+
+/** A weekly series as one row: each date with its own cancel, and a cancel for every date still booked. */
+function SeriesRow({ dates, showWho, cancel }: { dates: Booking[]; showWho: boolean; cancel: Cancel }) {
+  const [first] = dates;
+  const active = dates.filter((b) => !b.cancelledByAdmin);
+  return (
+    <tr>
+      <td>
+        <strong>Weekly</strong>
+        <ul className="dates">
+          {dates.map((b) => (
+            <li key={b.id}>
+              {b.date}{" "}
+              {b.cancelledByAdmin ? (
+                cancelledByAdmin
+              ) : (
+                <button type="button" aria-label={`Cancel this date: ${b.date}`} onClick={() => cancelOne(cancel, b)}>
+                  Cancel this date
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </td>
+      <td>{first.start}–{first.end}</td>
+      <td>{first.roomName}</td>
+      {showWho && <td>{first.userName} ({first.userEmail})</td>}
+      <td>
+        {active.length === 0 ? (
+          cancelledByAdmin
+        ) : (
+          <button
+            type="button"
+            onClick={() =>
+              cancel(`Cancel all ${active.length} remaining weeks of ${first.roomName}, ${first.start}–${first.end}?`, `/bookings/series/${first.seriesId}`)
+            }
+          >
+            Cancel all weeks
+          </button>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+/** A list of bookings with a Cancel button each; a weekly series is one row. Used by My bookings and All bookings. */
+export function BookingList({ path, showWho, emptyText }: { path: string; showWho: boolean; emptyText: ReactNode }) {
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [error, setError] = useState("");
 
@@ -45,59 +92,6 @@ export function BookingList({ path, showWho, emptyText }: { path: string; showWh
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not cancel the booking.");
     }
-  }
-  const cancelOne = (b: Booking) => cancel(`Cancel ${b.roomName} on ${b.date}, ${b.start}–${b.end}?`, `/bookings/${b.id}`);
-
-  function row({ key, seriesId, bookings: dates }: Item) {
-    const [first] = dates;
-    const active = dates.filter((b) => !b.cancelledByAdmin);
-    const cancelled = <span className="muted">{CANCELLED_BY_ADMIN}</span>;
-    return (
-      <tr key={key}>
-        <td>
-          {seriesId === null ? (
-            first.date
-          ) : (
-            <>
-              <strong>Weekly</strong>
-              <ul className="dates">
-                {dates.map((b) => (
-                  <li key={b.id}>
-                    {b.date}{" "}
-                    {b.cancelledByAdmin ? (
-                      cancelled
-                    ) : (
-                      <button type="button" aria-label={`Cancel this date: ${b.date}`} onClick={() => cancelOne(b)}>
-                        Cancel this date
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </td>
-        <td>{first.start}–{first.end}</td>
-        <td>{first.roomName}</td>
-        {showWho && <td>{first.userName} ({first.userEmail})</td>}
-        <td>
-          {active.length === 0 ? (
-            cancelled
-          ) : seriesId === null ? (
-            <button type="button" onClick={() => cancelOne(first)}>Cancel</button>
-          ) : (
-            <button
-              type="button"
-              onClick={() =>
-                cancel(`Cancel all ${active.length} remaining dates of ${first.roomName}, ${first.start}–${first.end}?`, `/bookings/series/${seriesId}`)
-              }
-            >
-              Cancel series
-            </button>
-          )}
-        </td>
-      </tr>
-    );
   }
 
   return (
@@ -118,7 +112,27 @@ export function BookingList({ path, showWho, emptyText }: { path: string; showWh
               <th />
             </tr>
           </thead>
-          <tbody>{toItems(bookings).map(row)}</tbody>
+          <tbody>
+            {toItems(bookings).map((item) =>
+              Array.isArray(item) ? (
+                <SeriesRow key={`s${item[0].seriesId}`} dates={item} showWho={showWho} cancel={cancel} />
+              ) : (
+                <tr key={item.id}>
+                  <td>{item.date}</td>
+                  <td>{item.start}–{item.end}</td>
+                  <td>{item.roomName}</td>
+                  {showWho && <td>{item.userName} ({item.userEmail})</td>}
+                  <td>
+                    {item.cancelledByAdmin ? (
+                      cancelledByAdmin
+                    ) : (
+                      <button type="button" onClick={() => cancelOne(cancel, item)}>Cancel</button>
+                    )}
+                  </td>
+                </tr>
+              ),
+            )}
+          </tbody>
         </table>
       )}
     </>
