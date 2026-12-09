@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
 import { byStart, isDate } from "../time.js";
+import { ACTIVE } from "./bookings.js";
 
 type RoomBody = { name?: unknown; floor?: unknown; capacity?: unknown };
 type Params = { id: string };
@@ -36,7 +37,7 @@ export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
       .prepare(
         `SELECT b.id, b.date, b.start_time AS start, b.end_time AS end, b.user_id AS userId, u.name AS userName
          FROM bookings b JOIN users u ON u.id = b.user_id
-         WHERE b.room_id = ? AND b.date = ? AND b.cancelled_by_admin_at IS NULL`,
+         WHERE b.room_id = ? AND b.date = ? AND ${ACTIVE}`,
       )
       .all(Number(req.params.id), req.query.date) as { start: string; end: string }[];
     return rows.sort(byStart);
