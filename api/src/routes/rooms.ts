@@ -1,13 +1,13 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { byStart, isDate, timeProblem, toMinutes } from "../time.js";
+import { type Range, byStart, isDate, overlaps, timeProblem } from "../time.js";
 
 type RoomBody = { name?: unknown; floor?: unknown; capacity?: unknown };
 type Params = { id: string };
 type Room = { id: number; name: string; floor: number; capacity: number };
-type FilterQuery = { q?: string; minCapacity?: string; floor?: string; date?: string; start?: string; end?: string };
-type Filters = { q: string; minCapacity?: number; floor?: number; free?: { date: string; start: number; end: number } };
+type FilterQuery = Partial<Record<"q" | "minCapacity" | "floor" | "date" | "start" | "end", string | string[]>>;
+type Filters = { q: string; minCapacity?: number; floor?: number; free?: Range & { date: string } };
 
 /** The room fields from a request body, or a message saying what's wrong. */
 function roomFields(body: RoomBody | undefined): { name: string; floor: number; capacity: number } | string {
@@ -21,7 +21,9 @@ function roomFields(body: RoomBody | undefined): { name: string; floor: number; 
 
 /** The rooms list's filters from the query string (empty values are ignored), or a message saying what's wrong. */
 function roomFilters(query: FilterQuery): Filters | string {
-  const { q = "", minCapacity, floor, date, start, end } = query;
+  // A repeated key arrives as an array.
+  if (Object.values(query).some(Array.isArray)) return "Give each filter once.";
+  const { q = "", minCapacity, floor, date, start, end } = query as Partial<Record<keyof FilterQuery, string>>;
   const filters: Filters = { q: q.trim().toLowerCase() };
   if (minCapacity) {
     if (!/^\d+$/.test(minCapacity) || Number(minCapacity) < 1) return "The minimum capacity must be a whole number of at least 1.";
@@ -36,7 +38,7 @@ function roomFilters(query: FilterQuery): Filters | string {
     if (!isDate(date)) return "Give the date as YYYY-MM-DD.";
     const problem = timeProblem({ start, end });
     if (problem) return problem;
-    filters.free = { date, start: toMinutes(start) as number, end: toMinutes(end) as number };
+    filters.free = { date, start, end };
   }
   return filters;
 }
@@ -53,11 +55,8 @@ export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
     if (free) {
       const sameDay = db
         .prepare("SELECT room_id AS roomId, start_time AS start, end_time AS end FROM bookings WHERE date = ?")
-        .all(free.date) as { roomId: number; start: string; end: string }[];
-      // Compared in minutes: the stored times are "H:MM", so "9:00" sorts after "10:00" as text.
-      for (const b of sameDay) {
-        if ((toMinutes(b.start) as number) < free.end && free.start < (toMinutes(b.end) as number)) busy.add(b.roomId);
-      }
+        .all(free.date) as (Range & { roomId: number })[];
+      for (const b of sameDay) if (overlaps(b, free)) busy.add(b.roomId);
     }
     const rooms = db.prepare("SELECT id, name, floor, capacity FROM rooms ORDER BY name").all() as Room[];
     return rooms.filter(
