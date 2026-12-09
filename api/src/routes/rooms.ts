@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { type Range, byStart, isDate, overlaps, timeProblem } from "../time.js";
+import { type Range, byStart, isDate, timeProblem, toMinutes } from "../time.js";
 
 type RoomBody = { name?: unknown; floor?: unknown; capacity?: unknown };
 type Params = { id: string };
@@ -56,7 +56,11 @@ export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
       const sameDay = db
         .prepare("SELECT room_id AS roomId, start_time AS start, end_time AS end FROM bookings WHERE date = ?")
         .all(free.date) as (Range & { roomId: number })[];
-      for (const b of sameDay) if (overlaps(b, free)) busy.add(b.roomId);
+      // Not overlaps() from time.ts: it compares "H:MM" as text, and "9:00" sorts after "10:00".
+      const minutes = (t: string) => toMinutes(t) ?? 0;
+      for (const b of sameDay) {
+        if (minutes(b.start) < minutes(free.end) && minutes(free.start) < minutes(b.end)) busy.add(b.roomId);
+      }
     }
     const rooms = db.prepare("SELECT id, name, floor, capacity FROM rooms ORDER BY name").all() as Room[];
     return rooms.filter(

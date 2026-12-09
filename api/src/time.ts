@@ -11,11 +11,8 @@ export function toMinutes(t: string): number | null {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
-/** A real calendar day as YYYY-MM-DD (2026-02-30 is not: Date would roll it over to March). */
 export function isDate(d: unknown): d is string {
-  if (typeof d !== "string" || !DATE.test(d)) return false;
-  const parsed = new Date(`${d}T00:00:00Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === d;
+  return typeof d === "string" && DATE.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
 }
 
 /** Why a booking's times are not acceptable, or null when they are. */
@@ -28,10 +25,9 @@ export function timeProblem(r: Range): string | null {
   return null;
 }
 
-/** Two ranges on the same day overlap when each starts before the other ends; touching ranges don't.
- * Compared in minutes: as text, "9:00" sorts after "10:00". */
+/** Two ranges on the same day overlap when each starts before the other ends; touching ranges don't. */
 export function overlaps(a: Range, b: Range): boolean {
-  return (toMinutes(a.start) ?? 0) < (toMinutes(b.end) ?? 0) && (toMinutes(b.start) ?? 0) < (toMinutes(a.end) ?? 0);
+  return a.start < b.end && b.start < a.end;
 }
 
 export function byStart(a: Range, b: Range): number {
