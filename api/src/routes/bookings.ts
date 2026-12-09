@@ -63,7 +63,7 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
     const dates = Array.from({ length: weeks as number }, (_, week) => addDays(date, 7 * week));
 
     // Check and insert in one transaction so a clash in any week books nothing.
-    const result = db.transaction(() => {
+    const result = db.transaction((): { clashes: Clash[] } | { seriesId: number | null; ids: number[] } => {
       const clashes = dates.flatMap((d) => {
         const clash = (sameDay.all(roomId, d) as Range[]).find((b) => overlaps(b, { start, end }));
         return clash ? [{ ...clash, date: d }] : [];

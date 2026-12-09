@@ -30,3 +30,5 @@ td button { margin-right: 8px; }
 .muted { color: var(--muted); }
 .error { color: var(--error); }
 .ok { color: var(--ok); }
+label.check { flex-direction: row; align-items: center; gap: 6px; color: var(--fg); padding-bottom: 8px; }
+ul.dates { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
