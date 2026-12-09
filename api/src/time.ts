@@ -33,3 +33,10 @@ export function overlaps(a: Range, b: Range): boolean {
 export function byStart(a: Range, b: Range): number {
   return (toMinutes(a.start) ?? 0) - (toMinutes(b.start) ?? 0);
 }
+
+/** The date `days` days after a "YYYY-MM-DD" date. */
+export function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}

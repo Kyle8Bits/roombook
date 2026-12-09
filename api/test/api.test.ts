@@ -93,7 +93,8 @@ describe("bookings", () => {
     expect((await call("member2", "DELETE", `/api/bookings/${a.id}`)).statusCode).toBe(403);
     expect((await call("member", "DELETE", `/api/bookings/${a.id}`)).statusCode).toBe(204);
     expect((await call("admin", "DELETE", `/api/bookings/${b.id}`)).statusCode).toBe(204);
-    expect((await call("member", "GET", "/api/bookings/mine")).json()).toEqual([]);
+    // The owner's own cancellation is gone; the admin's stays listed, marked, so the owner sees what happened.
+    expect((await call("member", "GET", "/api/bookings/mine")).json()).toMatchObject([{ id: b.id, cancelledByAdmin: true }]);
   });
 
   it("shows all bookings to admins only", async () => {
