@@ -34,3 +34,4 @@ td button { margin-right: 8px; }
 .filters fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 0; padding: 6px 12px 10px; border: 1px solid var(--line); border-radius: 8px; }
 .filters legend { font-size: 14px; color: var(--muted); padding: 0 4px; }
 .empty { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 24px; text-align: center; }
+.empty .error { margin-top: 0; }

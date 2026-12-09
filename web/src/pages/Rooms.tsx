@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { type Room, api } from "../api";
 import { useAuth } from "../auth";
@@ -8,6 +8,13 @@ import { TimeSelect } from "../components/TimeSelect";
 const FILTERS = ["q", "minCapacity", "floor", "date", "start", "end"] as const;
 type Filter = (typeof FILTERS)[number];
 const FREE: Filter[] = ["date", "start", "end"];
+const FREE_PART: Record<string, string> = { date: "a day", start: "a start time", end: "an end time" };
+
+/** The parts of "free between" still to pick; empty when none or all three are set. */
+function freeMissing(params: URLSearchParams): Filter[] {
+  const missing = FREE.filter((k) => !params.get(k));
+  return missing.length === FREE.length ? [] : missing;
+}
 
 /** The query for GET /rooms: the filled-in filters, with "free between" only once all three parts are set. */
 function roomsQuery(params: URLSearchParams): string {
@@ -54,31 +61,51 @@ export function Rooms() {
   const { user } = useAuth();
   const [params, setParams] = useSearchParams();
   const [allRooms, setAllRooms] = useState<Room[] | null>(null);
-  const [rooms, setRooms] = useState<Room[] | null>(null);
+  const [matching, setMatching] = useState<Room[] | null>(null);
+  const [updating, setUpdating] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
+  const [version, setVersion] = useState(0);
   const isAdmin = user?.role === "admin";
   const query = roomsQuery(params);
   const filtering = FILTERS.some((k) => params.get(k));
-  const freeHalfSet = FREE.some((k) => params.get(k)) && !FREE.every((k) => params.get(k));
-  const latest = useRef(0);
+  const missing = freeMissing(params);
+  const freeSet = FREE.every((k) => params.get(k));
+  const rooms = query ? matching : allRooms;
+  const reload = () => setVersion((v) => v + 1);
 
-  const load = useCallback(() => {
-    const call = ++latest.current; // only the newest answer counts when filters change quickly
-    Promise.all([api<Room[]>("GET", "/rooms"), query ? api<Room[]>("GET", `/rooms?${query}`) : null])
-      .then(([all, matching]) => {
-        if (call !== latest.current) return;
-        setAllRooms(all);
-        setRooms(matching ?? all);
-        setLoadError("");
-      })
-      .catch((e) => call === latest.current && setLoadError(e.message));
-  }, [query]);
-  useEffect(load, [load]);
+  useEffect(() => {
+    api<Room[]>("GET", "/rooms").then(setAllRooms).catch((e) => setError(e.message));
+  }, [version]);
+
+  useEffect(() => {
+    setLoadError("");
+    if (!query) {
+      setUpdating(false);
+      return;
+    }
+    let cancelled = false; // a newer filter's answer wins over a slower, older one
+    setUpdating(true);
+    api<Room[]>("GET", `/rooms?${query}`)
+      .then((r) => !cancelled && setMatching(r))
+      .catch((e) => !cancelled && setLoadError(e.message))
+      .finally(() => !cancelled && setUpdating(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [query, version]);
 
   const value = (key: Filter) => params.get(key) ?? "";
+  function clearFilters() {
+    setEditing(null);
+    setNotice("");
+    setParams({});
+  }
   function setFilter(key: Filter, v: string) {
+    setEditing(null); // the row being edited may leave the list
+    setNotice("");
     setParams(
       (prev) => {
         const next = new URLSearchParams(prev);
@@ -89,15 +116,25 @@ export function Rooms() {
       { replace: true },
     );
   }
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setNotice("Link copied. Anyone who opens it sees these filters.");
+    } catch {
+      setError("Could not copy the link. Copy the address from the browser instead.");
+    }
+  }
+
   // The floors that have rooms, plus one from a shared link that may have none left.
+  const floors = new Set((allRooms ?? []).map((r) => r.floor));
   const chosenFloor = Number.parseInt(value("floor"), 10);
-  const floors = [...new Set([...(allRooms ?? []).map((r) => r.floor), ...(Number.isNaN(chosenFloor) ? [] : [chosenFloor])])].sort((a, b) => a - b);
+  if (!Number.isNaN(chosenFloor)) floors.add(chosenFloor);
 
   async function remove(room: Room) {
     if (!window.confirm(`Delete ${room.name} and all its bookings?`)) return;
     try {
       await api("DELETE", `/rooms/${room.id}`);
-      load();
+      reload();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not delete the room.");
     }
@@ -112,14 +149,14 @@ export function Rooms() {
           <input id="filter-q" type="search" value={value("q")} onChange={(e) => setFilter("q", e.target.value)} />
         </label>
         <label htmlFor="filter-capacity">
-          Min. capacity
+          Seats (at least)
           <input id="filter-capacity" type="number" min={1} value={value("minCapacity")} onChange={(e) => setFilter("minCapacity", e.target.value)} />
         </label>
         <label htmlFor="filter-floor">
           Floor
           <select id="filter-floor" value={value("floor")} onChange={(e) => setFilter("floor", e.target.value)}>
             <option value="">Any floor</option>
-            {floors.map((f) => (
+            {[...floors].sort((a, b) => a - b).map((f) => (
               <option key={f} value={String(f)}>
                 {f}
               </option>
@@ -136,25 +173,38 @@ export function Rooms() {
           <TimeSelect id="filter-end" label="To" blank="—" value={value("end")} onChange={(v) => setFilter("end", v)} />
         </fieldset>
       </form>
-      {freeHalfSet && <p className="muted">Pick a day, a start and an end time to see free rooms.</p>}
+      {missing.length > 0 && <p className="muted">To see free rooms, also pick {missing.map((k) => FREE_PART[k]).join(" and ")}.</p>}
       {error && <p role="alert" className="error">{error}</p>}
+      {notice && <p role="status" className="ok">{notice}</p>}
       {loadError ? (
-        <p role="alert" className="error">{loadError}</p>
+        <div className="empty">
+          <p role="alert" className="error">{loadError}</p>
+          {filtering && <button type="button" onClick={clearFilters}>Clear filters</button>}
+        </div>
       ) : !rooms || !allRooms ? (
         <p className="muted">Loading rooms…</p>
       ) : rooms.length === 0 ? (
         filtering ? (
           <div className="empty">
             <p>No rooms match these filters.</p>
-            <button type="button" onClick={() => setParams({})}>Clear filters</button>
+            <button type="button" onClick={clearFilters}>Clear filters</button>
           </div>
         ) : (
           <p className="empty">No rooms yet. {isAdmin ? "Add one below." : "Ask an admin to add one."}</p>
         )
       ) : (
         <>
-          {filtering && <p className="muted" aria-live="polite">{rooms.length} of {allRooms.length} rooms</p>}
-          <table>
+          {filtering && (
+            <div className="row">
+              <p className="muted" aria-live="polite">
+                {updating
+                  ? "Updating…"
+                  : `${rooms.length} of ${allRooms.length} rooms${freeSet ? ` free on ${value("date")}, ${value("start")}–${value("end")}` : ""}`}
+              </p>
+              <button type="button" onClick={copyLink}>Copy link</button>
+            </div>
+          )}
+          <table aria-busy={updating}>
             <thead>
               <tr>
                 <th>Name</th>
@@ -174,7 +224,7 @@ export function Rooms() {
                         onSave={async (d) => {
                           await api("PUT", `/rooms/${room.id}`, toBody(d));
                           setEditing(null);
-                          load();
+                          reload();
                         }}
                         onCancel={() => setEditing(null)}
                       />
@@ -201,7 +251,7 @@ export function Rooms() {
       {isAdmin && (
         <>
           <h2>Add a room</h2>
-          <RoomForm initial={EMPTY} submitLabel="Add room" onSave={async (d) => { await api("POST", "/rooms", toBody(d)); load(); }} />
+          <RoomForm initial={EMPTY} submitLabel="Add room" onSave={async (d) => { await api("POST", "/rooms", toBody(d)); reload(); }} />
         </>
       )}
     </section>
