@@ -73,6 +73,18 @@ describe("bookings", () => {
     expect((await book("member2", 2, "13:00", "14:00")).statusCode).toBe(201);
   });
 
+  it("refuses a booking that overlaps one starting before 10:00", async () => {
+    expect((await book("member", 1, "9:00", "11:00")).statusCode).toBe(201);
+    const clash = await book("member2", 1, "10:00", "10:30");
+    expect(clash.statusCode).toBe(409);
+    expect(clash.json().error).toContain("9:00 to 11:00");
+    expect((await book("member2", 1, "8:00", "9:00")).statusCode).toBe(201);
+  });
+
+  it("refuses a date that doesn't exist", async () => {
+    expect((await book("member", 1, "10:00", "11:00", "2026-02-30")).statusCode).toBe(400);
+  });
+
   it("checks the times", async () => {
     expect((await book("member", 1, "15:00", "14:00")).statusCode).toBe(400);
     expect((await book("member", 1, "19:30", "20:30")).statusCode).toBe(400);
@@ -141,11 +153,9 @@ describe("finding a room", () => {
     await book("member", 2, "10:00", "11:00"); // Focus 1
     expect(await names("q=focus&minCapacity=2&floor=2&date=2026-03-02&start=10:00&end=11:00")).toEqual(["Focus 2"]);
     expect(await names("q=focus&floor=3")).toEqual([]);
-  });
-
-  it("works the same for admins", async () => {
     expect(await names("q=focus&floor=2", "admin")).toEqual(["Focus 1", "Focus 2"]);
   });
+
 
   it("refuses filters it can't apply", async () => {
     const bad = async (query: string) => (await call("member", "GET", `/api/rooms?${query}`)).statusCode;
@@ -154,6 +164,8 @@ describe("finding a room", () => {
     expect(await bad("floor=1.5")).toBe(400);
     expect(await bad("date=2026-03-02&start=10:00")).toBe(400);
     expect(await bad("date=2026-13-40&start=10:00&end=11:00")).toBe(400);
+    expect(await bad("date=2026-02-30&start=10:00&end=11:00")).toBe(400);
+    expect(await bad("q=focus&q=board")).toBe(400);
     expect(await bad("date=2026-03-02&start=11:00&end=10:00")).toBe(400);
     expect((await call(null, "GET", "/api/rooms?q=focus")).statusCode).toBe(401);
   });
