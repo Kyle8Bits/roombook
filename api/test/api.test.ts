@@ -102,3 +102,63 @@ describe("bookings", () => {
     expect((await call("admin", "GET", "/api/bookings")).json()).toHaveLength(1);
   });
 });
+
+describe("finding a room", () => {
+  const names = async (query: string, who = "member") =>
+    (await call(who, "GET", `/api/rooms?${query}`)).json().map((r: { name: string }) => r.name);
+
+  it("searches by name, ignoring case", async () => {
+    expect(await names("q=focus")).toEqual(["Focus 1", "Focus 2"]);
+    expect(await names("q=ROOM")).toEqual(["Board room"]);
+    expect(await names("q=nothing-like-this")).toEqual([]);
+  });
+
+  it("keeps rooms with at least the minimum capacity", async () => {
+    expect(await names("minCapacity=12")).toEqual(["Board room", "Training"]);
+    expect(await names("minCapacity=13")).toEqual(["Training"]);
+  });
+
+  it("keeps rooms on the chosen floor", async () => {
+    expect(await names("floor=2")).toEqual(["Focus 1", "Focus 2"]);
+    expect(await names("floor=3")).toEqual(["Board room"]);
+  });
+
+  it("keeps only rooms with no booking overlapping the slot that day", async () => {
+    await book("member", 1, "10:00", "11:00"); // Board room
+    await book("member", 2, "11:00", "12:00"); // Focus 1: touches the slot's end
+    await book("member", 3, "10:30", "11:30", "2026-03-03"); // Focus 2: another day
+    expect(await names("date=2026-03-02&start=10:00&end=11:00")).toEqual(["Focus 1", "Focus 2", "Training"]);
+    expect(await names("date=2026-03-02&start=10:30&end=11:30")).toEqual(["Focus 2", "Training"]);
+  });
+
+  it("compares times before 10:00 as times, not text", async () => {
+    await book("member", 4, "9:00", "11:00"); // Training
+    expect(await names("date=2026-03-02&start=10:00&end=10:30")).toEqual(["Board room", "Focus 1", "Focus 2"]);
+    expect(await names("date=2026-03-02&start=8:00&end=9:00")).toContain("Training");
+  });
+
+  it("combines the filters", async () => {
+    await book("member", 2, "10:00", "11:00"); // Focus 1
+    expect(await names("q=focus&minCapacity=2&floor=2&date=2026-03-02&start=10:00&end=11:00")).toEqual(["Focus 2"]);
+    expect(await names("q=focus&floor=3")).toEqual([]);
+  });
+
+  it("works the same for admins", async () => {
+    expect(await names("q=focus&floor=2", "admin")).toEqual(["Focus 1", "Focus 2"]);
+  });
+
+  it("refuses filters it can't apply", async () => {
+    const bad = async (query: string) => (await call("member", "GET", `/api/rooms?${query}`)).statusCode;
+    expect(await bad("minCapacity=0")).toBe(400);
+    expect(await bad("minCapacity=two")).toBe(400);
+    expect(await bad("floor=1.5")).toBe(400);
+    expect(await bad("date=2026-03-02&start=10:00")).toBe(400);
+    expect(await bad("date=2026-13-40&start=10:00&end=11:00")).toBe(400);
+    expect(await bad("date=2026-03-02&start=11:00&end=10:00")).toBe(400);
+    expect((await call(null, "GET", "/api/rooms?q=focus")).statusCode).toBe(401);
+  });
+
+  it("ignores empty filters", async () => {
+    expect(await names("q=&minCapacity=&floor=&date=&start=&end=")).toEqual(["Board room", "Focus 1", "Focus 2", "Training"]);
+  });
+});
