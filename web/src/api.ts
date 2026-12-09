@@ -11,6 +11,10 @@ export type Booking = {
   userId: number;
   userName: string;
   userEmail?: string;
+  /** Set when the booking is one date of a weekly series. */
+  seriesId?: number | null;
+  /** An admin cancelled it; it no longer holds the room and stays listed only so its owner sees that. */
+  cancelledByAdmin?: boolean;
 };
 
 export class ApiError extends Error {
