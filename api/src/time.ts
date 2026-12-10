@@ -28,12 +28,11 @@ export function isDate(d: unknown): d is string {
   return typeof d === "string" && DATE.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
 }
 
-/** Why a booking's times are not acceptable, or null when they are. */
+/** Why a booking's times are not half hours with the end after the start, or null when they are. Its room's hours keep it within 8:00–20:00. */
 export function timeProblem(r: Range): string | null {
   const s = toMinutes(r.start);
   const e = toMinutes(r.end);
   if (s === null || e === null) return "Times must be on the hour or half hour.";
-  if (s < OPEN || e > CLOSE) return "Bookings must be between 8:00 and 20:00.";
   if (e <= s) return "The end time must be after the start time.";
   return null;
 }

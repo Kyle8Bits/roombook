@@ -165,6 +165,20 @@ describe("booking within a room's hours and limit", () => {
     expect((await book("admin", TRAINING, "16:00", "17:00")).statusCode).toBe(201);
   });
 
+  it("checks half hours, then end after start, then the room's hours (not the building's), then its limit", async () => {
+    await setRules("9:00", "17:00", 120);
+    const problem = async (roomId: number, start: string, end: string) => {
+      const res = await book("member", roomId, start, end);
+      expect(res.statusCode).toBe(400);
+      return res.json().error;
+    };
+    expect(await problem(TRAINING, "7:15", "6:00")).toBe("Times must be on the hour or half hour.");
+    expect(await problem(TRAINING, "7:30", "7:00")).toBe("The end time must be after the start time.");
+    expect(await problem(TRAINING, "7:30", "9:30")).toBe("Training is open 9:00–17:00.");
+    expect(await problem(TRAINING, "7:00", "12:00")).toBe("Training is open 9:00–17:00.");
+    expect(await problem(1, "19:30", "20:30")).toBe("Board room is open 8:00–20:00.");
+  });
+
   it("refuses a booking longer than the room's limit, for admins too, and accepts one at the limit", async () => {
     await setRules("8:00", "20:00", 120);
     for (const who of ["member", "admin"]) {
