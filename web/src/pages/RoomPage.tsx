@@ -64,7 +64,6 @@ export function RoomPage() {
       <p><Link to="/rooms">← All rooms</Link></p>
       <h1>{room.name}</h1>
       <p className="muted">Floor {room.floor} · {room.capacity} people</p>
-      <p className="muted">Open {rulesText(room)}</p>
 
       <label htmlFor="day">
         Day
@@ -85,6 +84,7 @@ export function RoomPage() {
       )}
 
       <h2>Book this room</h2>
+      <p className="muted">Open {rulesText(room)}</p>
       <form className="row" onSubmit={submit}>
         <TimeSelect id="start" label="Start" value={start} options={startTimes(room)} onChange={pickStart} />
         <TimeSelect id="end" label="End" value={end} options={endTimes(room, start)} onChange={setEnd} />
