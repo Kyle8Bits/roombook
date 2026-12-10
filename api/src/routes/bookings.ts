@@ -1,11 +1,11 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { type Range, type RoomRules, byStart, isDate, overlaps, ruleProblem, timeProblem } from "../time.js";
+import { type Range, type RoomRules, byStart, isDate, overlaps, ruleProblem, timeProblem, today } from "../time.js";
 import { ROOMS } from "./rooms.js";
 
 type BookingBody = { roomId?: unknown; date?: unknown; start?: unknown; end?: unknown };
-type Listed = Range & { date: string };
+type Listed = Range & { date: string; roomId: number };
 
 const LIST = `SELECT b.id, b.room_id AS roomId, r.name AS roomName, b.date, b.start_time AS start, b.end_time AS end,
                      b.user_id AS userId, u.name AS userName, u.email AS userEmail
@@ -47,7 +47,13 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
 
   app.get("/api/bookings", async (req, reply) => {
     if (!requireAdmin(req, reply)) return reply;
-    return (db.prepare(LIST).all() as Listed[]).sort(byDateAndStart);
+    const rooms = new Map((db.prepare(ROOMS).all() as (RoomRules & { id: number })[]).map((r) => [r.id, r]));
+    const from = today();
+    // Upcoming bookings made before their room's hours or limit changed may no longer fit them.
+    return (db.prepare(LIST).all() as Listed[]).sort(byDateAndStart).map((b) => ({
+      ...b,
+      breaksRules: b.date >= from ? ruleProblem(rooms.get(b.roomId)!, b, true) : null,
+    }));
   });
 
   app.delete<{ Params: { id: string } }>("/api/bookings/:id", async (req, reply) => {

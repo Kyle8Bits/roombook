@@ -18,6 +18,12 @@ export function toTime(minutes: number): string {
   return `${Math.floor(minutes / 60)}:${minutes % 60 === 0 ? "00" : "30"}`;
 }
 
+/** Today's date on this server, as YYYY-MM-DD. */
+export function today(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
 export function isDate(d: unknown): d is string {
   return typeof d === "string" && DATE.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
 }

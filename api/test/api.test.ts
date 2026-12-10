@@ -190,3 +190,23 @@ describe("booking within a room's hours and limit", () => {
     expect((await call("admin", "GET", "/api/bookings")).json()).toMatchObject([{ id: booked.id }]);
   });
 });
+
+describe("upcoming bookings that break a room's current rules", () => {
+  it("are marked with the reason on the admin list; past bookings and ones within the rules are not", async () => {
+    const future = "2099-03-02";
+    const outside = (await book("member", TRAINING, "8:00", "9:00", future)).json();
+    const tooLong = (await book("member", TRAINING, "10:00", "13:00", future)).json();
+    const fine = (await book("member", TRAINING, "14:00", "15:00", future)).json();
+    const past = (await book("member", TRAINING, "8:00", "9:00", "2020-03-02")).json();
+    await setRules("9:00", "17:00", 120);
+
+    const listed: { id: number; breaksRules: string | null }[] = (await call("admin", "GET", "/api/bookings")).json();
+    expect(Object.fromEntries(listed.map((b) => [b.id, b.breaksRules]))).toEqual({
+      [outside.id]: "Outside hours: Training is now open 9:00–17:00.",
+      [tooLong.id]: "Over the limit: Training can now be booked for at most 2 hours.",
+      [fine.id]: null,
+      [past.id]: null,
+    });
+    expect((await call("member", "GET", "/api/bookings/mine")).json()[0]).not.toHaveProperty("breaksRules");
+  });
+});
