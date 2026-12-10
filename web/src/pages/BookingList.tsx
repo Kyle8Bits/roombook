@@ -6,6 +6,8 @@ export function BookingList({ path, showWho, emptyText }: { path: string; showWh
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [error, setError] = useState("");
   const breaking = bookings?.filter((b) => b.breaksRules).length ?? 0;
+  // Only All bookings checks each booking against its room's rules; My bookings has no breaksRules.
+  const checked = bookings?.some((b) => b.breaksRules !== undefined);
 
   const load = useCallback(() => {
     api<Booking[]>("GET", path).then(setBookings).catch((e) => setError(e.message));
@@ -26,12 +28,14 @@ export function BookingList({ path, showWho, emptyText }: { path: string; showWh
   return (
     <>
       {error && <p role="alert" className="error">{error}</p>}
-      {breaking > 0 && (
+      {breaking > 0 ? (
         <p className="error">
           {breaking === 1
             ? "1 upcoming booking is outside its room's current hours or limit."
             : `${breaking} upcoming bookings are outside their room's current hours or limit.`}
         </p>
+      ) : (
+        checked && <p className="ok">All upcoming bookings fit their room's hours and limit.</p>
       )}
       {!bookings ? (
         <p className="muted">Loading bookings…</p>
