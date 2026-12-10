@@ -7,8 +7,9 @@ import { DAY_TIMES, duration, rulesText } from "../times";
 
 /** maxMinutes is "" for no limit. */
 type Draft = { name: string; floor: string; capacity: string; opens: string; closes: string; maxMinutes: string };
-const EMPTY: Draft = { name: "", floor: "", capacity: "", opens: "8:00", closes: "20:00", maxMinutes: "" };
-const LIMITS = Array.from({ length: 24 }, (_, i) => (i + 1) * 30);
+const EMPTY: Draft = { name: "", floor: "", capacity: "", opens: DAY_TIMES[0], closes: DAY_TIMES[DAY_TIMES.length - 1], maxMinutes: "" };
+/** Every half-hour length up to the whole day. */
+const LIMITS = Array.from({ length: DAY_TIMES.length - 1 }, (_, i) => (i + 1) * 30);
 
 function RoomForm({ initial, submitLabel, onSave, onCancel }: { initial: Draft; submitLabel: string; onSave: (d: Draft) => Promise<void>; onCancel?: () => void }) {
   const [draft, setDraft] = useState(initial);
