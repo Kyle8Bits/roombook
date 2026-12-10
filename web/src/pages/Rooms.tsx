@@ -3,18 +3,12 @@ import { Link } from "react-router-dom";
 import { type Room, api } from "../api";
 import { useAuth } from "../auth";
 import { TimeSelect } from "../components/TimeSelect";
-import { DAY_TIMES, duration } from "../times";
+import { DAY_TIMES, duration, rulesText } from "../times";
 
 /** maxMinutes is "" for no limit. */
 type Draft = { name: string; floor: string; capacity: string; opens: string; closes: string; maxMinutes: string };
 const EMPTY: Draft = { name: "", floor: "", capacity: "", opens: "8:00", closes: "20:00", maxMinutes: "" };
 const LIMITS = Array.from({ length: 24 }, (_, i) => (i + 1) * 30);
-
-/** "9:00–17:00 · max 2 h" or "8:00–20:00 · no limit". */
-function hours(room: Room): string {
-  const max = room.maxMinutes;
-  return `${room.opens}–${room.closes} · ${max === null ? "no limit" : max < 60 ? `max ${max} min` : `max ${max / 60} h`}`;
-}
 
 function RoomForm({ initial, submitLabel, onSave, onCancel }: { initial: Draft; submitLabel: string; onSave: (d: Draft) => Promise<void>; onCancel?: () => void }) {
   const [draft, setDraft] = useState(initial);
@@ -132,7 +126,7 @@ export function Rooms() {
                   <td><Link to={`/rooms/${room.id}`}>{room.name}</Link></td>
                   <td>{room.floor}</td>
                   <td>{room.capacity}</td>
-                  <td>{hours(room)}</td>
+                  <td>{rulesText(room)}</td>
                   {isAdmin && (
                     <td>
                       <button type="button" onClick={() => setEditing(room.id)}>Edit</button>

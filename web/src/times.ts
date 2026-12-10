@@ -31,3 +31,8 @@ export function duration(minutes: number): string {
   if (minutes < 60) return `${minutes} minutes`;
   return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
 }
+
+/** "9:00–17:00 · up to 2 hours" or "8:00–20:00 · no limit". */
+export function rulesText(room: Room): string {
+  return `${room.opens}–${room.closes} · ${room.maxMinutes === null ? "no limit" : `up to ${duration(room.maxMinutes)}`}`;
+}

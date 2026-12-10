@@ -2,7 +2,7 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { type Booking, type Room, api, today } from "../api";
 import { TimeSelect } from "../components/TimeSelect";
-import { duration, endTimes, startTimes } from "../times";
+import { endTimes, rulesText, startTimes } from "../times";
 
 /** 10:00–11:00 when the room allows it, else its first start and that start's first end. */
 function firstTimes(room: Room): { start: string; end: string } {
@@ -64,9 +64,7 @@ export function RoomPage() {
       <p><Link to="/rooms">← All rooms</Link></p>
       <h1>{room.name}</h1>
       <p className="muted">Floor {room.floor} · {room.capacity} people</p>
-      <p className="muted">
-        Open {room.opens}–{room.closes} · {room.maxMinutes === null ? "no length limit" : `bookings up to ${duration(room.maxMinutes)}`}
-      </p>
+      <p className="muted">Open {rulesText(room)}</p>
 
       <label htmlFor="day">
         Day
