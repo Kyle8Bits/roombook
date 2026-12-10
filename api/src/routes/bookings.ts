@@ -1,14 +1,15 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { type Range, byStart, isDate, overlaps, timeProblem } from "../time.js";
+import { type Range, byStart, isDate, outsideHours, overlaps, roomTimeProblem, timeProblem } from "../time.js";
 
 type BookingBody = { roomId?: unknown; date?: unknown; start?: unknown; end?: unknown };
 type Listed = Range & { date: string };
 
-const LIST = `SELECT b.id, b.room_id AS roomId, r.name AS roomName, b.date, b.start_time AS start, b.end_time AS end,
-                     b.user_id AS userId, u.name AS userName, u.email AS userEmail
-              FROM bookings b JOIN rooms r ON r.id = b.room_id JOIN users u ON u.id = b.user_id`;
+const COLUMNS = `b.id, b.room_id AS roomId, r.name AS roomName, b.date, b.start_time AS start, b.end_time AS end,
+                 b.user_id AS userId, u.name AS userName, u.email AS userEmail`;
+const FROM = "FROM bookings b JOIN rooms r ON r.id = b.room_id JOIN users u ON u.id = b.user_id";
+const LIST = `SELECT ${COLUMNS} ${FROM}`;
 
 function byDateAndStart(a: Listed, b: Listed): number {
   return a.date.localeCompare(b.date) || byStart(a, b);
@@ -19,12 +20,15 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
     const user = requireUser(req, reply);
     if (!user) return reply;
     const { roomId, date, start, end } = req.body ?? {};
-    if (!Number.isInteger(roomId) || !db.prepare("SELECT 1 FROM rooms WHERE id = ?").get(roomId)) {
-      return reply.code(400).send({ error: "Choose a room." });
-    }
+    const room = Number.isInteger(roomId)
+      ? (db.prepare("SELECT name, open_minutes AS open, close_minutes AS close, max_minutes AS maxMinutes FROM rooms WHERE id = ?").get(roomId) as
+          | { name: string; open: number; close: number; maxMinutes: number | null }
+          | undefined)
+      : undefined;
+    if (!room) return reply.code(400).send({ error: "Choose a room." });
     if (!isDate(date)) return reply.code(400).send({ error: "Choose a date." });
     if (typeof start !== "string" || typeof end !== "string") return reply.code(400).send({ error: "Choose a start and an end time." });
-    const problem = timeProblem({ start, end });
+    const problem = timeProblem({ start, end }) ?? roomTimeProblem({ start, end }, room);
     if (problem) return reply.code(400).send({ error: problem });
 
     const sameDay = db
@@ -47,7 +51,14 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
 
   app.get("/api/bookings", async (req, reply) => {
     if (!requireAdmin(req, reply)) return reply;
-    return (db.prepare(LIST).all() as Listed[]).sort(byDateAndStart);
+    // Admins also see which bookings no longer fit their room's current opening hours.
+    const rows = db.prepare(`SELECT ${COLUMNS}, r.open_minutes AS open, r.close_minutes AS close ${FROM}`).all() as (Listed & {
+      open: number;
+      close: number;
+    })[];
+    return rows
+      .map(({ open, close, ...b }) => ({ ...b, outsideHours: outsideHours(b, { open, close }) }))
+      .sort(byDateAndStart);
   });
 
   app.delete<{ Params: { id: string } }>("/api/bookings/:id", async (req, reply) => {
