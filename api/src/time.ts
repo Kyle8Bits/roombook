@@ -1,6 +1,7 @@
 export type Range = { start: string; end: string };
-/** A room's own booking rules; maxMinutes null means no limit. */
-export type RoomRules = { name: string; opens: string; closes: string; maxMinutes: number | null };
+/** A room's opening hours and longest booking; maxMinutes null means no limit. */
+export type Hours = { opens: string; closes: string; maxMinutes: number | null };
+export type RoomRules = Hours & { name: string };
 
 const TIME = /^(\d{1,2}):(00|30)$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;

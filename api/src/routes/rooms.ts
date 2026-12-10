@@ -1,10 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { CLOSE, OPEN, byStart, isDate, toMinutes, toTime } from "../time.js";
+import { CLOSE, type Hours, OPEN, byStart, isDate, toMinutes, toTime } from "../time.js";
 
 type RoomBody = { name?: unknown; floor?: unknown; capacity?: unknown; opens?: unknown; closes?: unknown; maxMinutes?: unknown };
-type Hours = { opens: string; closes: string; maxMinutes: number | null };
 type Params = { id: string };
 
 const DEFAULT_HOURS: Hours = { opens: "8:00", closes: "20:00", maxMinutes: null };
