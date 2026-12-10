@@ -5,7 +5,7 @@ import { type Booking, api } from "../api";
 export function BookingList({ path, showWho, emptyText }: { path: string; showWho: boolean; emptyText: string }) {
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [error, setError] = useState("");
-  const outside = bookings?.filter((b) => b.breaksRules).length ?? 0;
+  const breaking = bookings?.filter((b) => b.breaksRules).length ?? 0;
 
   const load = useCallback(() => {
     api<Booking[]>("GET", path).then(setBookings).catch((e) => setError(e.message));
@@ -26,11 +26,11 @@ export function BookingList({ path, showWho, emptyText }: { path: string; showWh
   return (
     <>
       {error && <p role="alert" className="error">{error}</p>}
-      {outside > 0 && (
+      {breaking > 0 && (
         <p className="error">
-          {outside === 1
+          {breaking === 1
             ? "1 upcoming booking is outside its room's current hours or limit."
-            : `${outside} upcoming bookings are outside their room's current hours or limit.`}
+            : `${breaking} upcoming bookings are outside their room's current hours or limit.`}
         </p>
       )}
       {!bookings ? (
