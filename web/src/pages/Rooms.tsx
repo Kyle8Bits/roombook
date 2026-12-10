@@ -3,10 +3,13 @@ import { Link } from "react-router-dom";
 import { type Room, api } from "../api";
 import { useAuth } from "../auth";
 import { TimeSelect } from "../components/TimeSelect";
-import { LENGTHS, TIMES, duration } from "../hours";
+import { LENGTHS, TIMES, duration, toMinutes } from "../hours";
 
 // maxMinutes "" means no limit.
 type Draft = { name: string; floor: string; capacity: string; openTime: string; closeTime: string; maxMinutes: string };
+/** Closing times a room opening at `open` can have: any later half hour. */
+const closingTimes = (open: string) => TIMES.filter((t) => toMinutes(t) > toMinutes(open));
+
 const EMPTY: Draft = { name: "", floor: "", capacity: "", openTime: "8:00", closeTime: "20:00", maxMinutes: "" };
 
 function RoomForm({ initial, submitLabel, onSave, onCancel }: { initial: Draft; submitLabel: string; onSave: (d: Draft) => Promise<void>; onCancel?: () => void }) {
@@ -28,8 +31,14 @@ function RoomForm({ initial, submitLabel, onSave, onCancel }: { initial: Draft; 
       <input aria-label="Room name" placeholder="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
       <input aria-label="Floor" placeholder="Floor" type="number" value={draft.floor} onChange={(e) => setDraft({ ...draft, floor: e.target.value })} />
       <input aria-label="Capacity" placeholder="Capacity" type="number" min={1} value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.value })} />
-      <TimeSelect id={`${id}-opens`} label="Opens" value={draft.openTime} options={TIMES.slice(0, -1)} onChange={(t) => setDraft({ ...draft, openTime: t })} />
-      <TimeSelect id={`${id}-closes`} label="Closes" value={draft.closeTime} options={TIMES.slice(1)} onChange={(t) => setDraft({ ...draft, closeTime: t })} />
+      <TimeSelect
+        id={`${id}-opens`}
+        label="Opens"
+        value={draft.openTime}
+        options={TIMES.slice(0, -1)}
+        onChange={(t) => setDraft({ ...draft, openTime: t, closeTime: closingTimes(t).includes(draft.closeTime) ? draft.closeTime : closingTimes(t)[0] })}
+      />
+      <TimeSelect id={`${id}-closes`} label="Closes" value={draft.closeTime} options={closingTimes(draft.openTime)} onChange={(t) => setDraft({ ...draft, closeTime: t })} />
       <label htmlFor={`${id}-longest`}>
         Longest booking
         <select id={`${id}-longest`} value={draft.maxMinutes} onChange={(e) => setDraft({ ...draft, maxMinutes: e.target.value })}>

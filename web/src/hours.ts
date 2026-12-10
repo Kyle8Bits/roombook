@@ -6,15 +6,15 @@ export const TIMES = Array.from({ length: 25 }, (_, i) => {
   return `${Math.floor(minutes / 60)}:${minutes % 60 === 0 ? "00" : "30"}`;
 });
 
-// The longest-booking choices, in minutes: half an hour up to the whole 12-hour day.
-export const LENGTHS = Array.from({ length: 24 }, (_, i) => (i + 1) * 30);
+// The longest-booking choices, in minutes: half an hour up to the whole day.
+export const LENGTHS = TIMES.slice(1).map((_, i) => (i + 1) * 30);
 
 export function toMinutes(t: string): number {
   const [h, m] = t.split(":").map(Number);
   return h * 60 + m;
 }
 
-/** A booking length in words, as the API writes it: "30 minutes", "1 hour", "1½ hours", "2 hours". */
+/** A booking length in words, worded like the API's messages (api/src/time.ts duration): "30 minutes", "1 hour", "1½ hours", "2 hours". */
 export function duration(minutes: number): string {
   if (minutes < 60) return `${minutes} minutes`;
   const hours = `${Math.floor(minutes / 60)}${minutes % 60 ? "½" : ""}`;

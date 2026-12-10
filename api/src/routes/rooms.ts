@@ -1,11 +1,11 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { CLOSE, type Hours, LONGEST, OPEN, byStart, isDate, toMinutes, toTime } from "../time.js";
+import { CLOSE, type Hours, LONGEST, OPEN, byStart, duration, isDate, toMinutes, toTime } from "../time.js";
 
 type RoomBody = { name?: unknown; floor?: unknown; capacity?: unknown; openTime?: unknown; closeTime?: unknown; maxMinutes?: unknown };
 type Params = { id: string };
-type RoomRow = { id: number; name: string; floor: number; capacity: number; open: number; close: number; maxMinutes: number | null };
+export type RoomRow = { id: number; name: string; floor: number; capacity: number; open: number; close: number; maxMinutes: number | null };
 
 export const ROOM = "SELECT id, name, floor, capacity, open_minutes AS open, close_minutes AS close, max_minutes AS maxMinutes FROM rooms";
 
@@ -29,16 +29,13 @@ function roomFields(body: RoomBody | undefined, current: Hours): ({ name: string
   if (close <= open) return "The room must open before it closes.";
   const max = maxMinutes === undefined ? current.maxMinutes : maxMinutes;
   if (max !== null && (!Number.isInteger(max) || (max as number) < 30 || (max as number) > LONGEST || (max as number) % 30 !== 0)) {
-    return "The longest booking must be whole half hours, up to 12 hours, or no limit.";
+    return `The longest booking must be whole half hours, up to ${duration(LONGEST)}, or no limit.`;
   }
   return { name, floor: floor as number, capacity: capacity as number, open, close, maxMinutes: max as number | null };
 }
 
 export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
-  const getRoom = (id: number | bigint) => {
-    const row = db.prepare(`${ROOM} WHERE id = ?`).get(id) as RoomRow | undefined;
-    return row && toRoom(row);
-  };
+  const getRoom = (id: number | bigint) => db.prepare(`${ROOM} WHERE id = ?`).get(id) as RoomRow | undefined;
 
   app.get("/api/rooms", async (req, reply) => {
     if (!requireUser(req, reply)) return reply;
@@ -47,7 +44,8 @@ export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
 
   app.get<{ Params: Params }>("/api/rooms/:id", async (req, reply) => {
     if (!requireUser(req, reply)) return reply;
-    return getRoom(Number(req.params.id)) ?? reply.code(404).send({ error: "No such room." });
+    const room = getRoom(Number(req.params.id));
+    return room ? toRoom(room) : reply.code(404).send({ error: "No such room." });
   });
 
   app.get<{ Params: Params; Querystring: { date?: string } }>("/api/rooms/:id/bookings", async (req, reply) => {
@@ -69,19 +67,19 @@ export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
     const { lastInsertRowid } = db
       .prepare("INSERT INTO rooms (name, floor, capacity, open_minutes, close_minutes, max_minutes) VALUES (?, ?, ?, ?, ?, ?)")
       .run(fields.name, fields.floor, fields.capacity, fields.open, fields.close, fields.maxMinutes);
-    return reply.code(201).send(getRoom(lastInsertRowid));
+    return reply.code(201).send(toRoom({ id: Number(lastInsertRowid), ...fields }));
   });
 
   app.put<{ Params: Params; Body: RoomBody }>("/api/rooms/:id", async (req, reply) => {
     if (!requireAdmin(req, reply)) return reply;
     const id = Number(req.params.id);
-    const current = db.prepare(`${ROOM} WHERE id = ?`).get(id) as RoomRow | undefined;
+    const current = getRoom(id);
     if (!current) return reply.code(404).send({ error: "No such room." });
     const fields = roomFields(req.body, current);
     if (typeof fields === "string") return reply.code(400).send({ error: fields });
     db.prepare("UPDATE rooms SET name = ?, floor = ?, capacity = ?, open_minutes = ?, close_minutes = ?, max_minutes = ? WHERE id = ?")
       .run(fields.name, fields.floor, fields.capacity, fields.open, fields.close, fields.maxMinutes, id);
-    return getRoom(id);
+    return toRoom({ id, ...fields });
   });
 
   app.delete<{ Params: Params }>("/api/rooms/:id", async (req, reply) => {
