@@ -102,3 +102,51 @@ describe("bookings", () => {
     expect((await call("admin", "GET", "/api/bookings")).json()).toHaveLength(1);
   });
 });
+
+const TRAINING = 4;
+const training = { name: "Training", floor: 1, capacity: 20 };
+const setRules = (opens: unknown, closes: unknown, maxMinutes: unknown, who = "admin") =>
+  call(who, "PUT", `/api/rooms/${TRAINING}`, { ...training, opens, closes, maxMinutes });
+const rules = async (id = TRAINING) => {
+  const { opens, closes, maxMinutes } = (await call("member", "GET", `/api/rooms/${id}`)).json();
+  return { opens, closes, maxMinutes };
+};
+const DEFAULT_RULES = { opens: "8:00", closes: "20:00", maxMinutes: null };
+
+describe("room hours and longest booking", () => {
+  it("gives the seeded rooms today's hours and no limit", async () => {
+    for (const id of [1, 2, 3, 4]) expect(await rules(id)).toEqual(DEFAULT_RULES);
+  });
+
+  it("lets only admins set them, when adding or editing a room", async () => {
+    expect((await setRules("9:00", "17:00", 120, "member")).statusCode).toBe(403);
+    expect(await rules()).toEqual(DEFAULT_RULES);
+    expect((await setRules("9:00", "17:00", 120)).json()).toMatchObject({ opens: "9:00", closes: "17:00", maxMinutes: 120 });
+    expect(await rules()).toEqual({ opens: "9:00", closes: "17:00", maxMinutes: 120 });
+
+    await call("admin", "PUT", `/api/rooms/${TRAINING}`, { ...training, name: "Training A" });
+    expect(await rules()).toEqual({ opens: "9:00", closes: "17:00", maxMinutes: 120 });
+    await setRules("9:00", "10:00", null);
+    expect(await rules()).toEqual({ opens: "9:00", closes: "10:00", maxMinutes: null });
+
+    const lab = { name: "Lab", floor: 1, capacity: 6, opens: "9:30", closes: "12:00", maxMinutes: 60 };
+    expect((await call("member", "POST", "/api/rooms", lab)).statusCode).toBe(403);
+    expect((await call("admin", "POST", "/api/rooms", lab)).json()).toMatchObject({ opens: "9:30", closes: "12:00", maxMinutes: 60 });
+    expect((await call("admin", "POST", "/api/rooms", { name: "Lab 2", floor: 1, capacity: 6 })).json()).toMatchObject(DEFAULT_RULES);
+  });
+
+  it("refuses hours that aren't half hours within 8:00–20:00 with closing after opening, and odd limits", async () => {
+    const problem = async (opens: unknown, closes: unknown, maxMinutes: unknown) => {
+      const res = await setRules(opens, closes, maxMinutes);
+      expect(res.statusCode).toBe(400);
+      return res.json().error;
+    };
+    expect(await problem("17:00", "9:00", null)).toBe("The room must close after it opens.");
+    expect(await problem("9:00", "9:00", null)).toBe("The room must close after it opens.");
+    for (const [opens, closes] of [["7:30", "17:00"], ["9:00", "20:30"], ["9:15", "17:00"], ["9:00", 17]]) {
+      expect(await problem(opens, closes, null)).toContain("between 8:00 and 20:00");
+    }
+    for (const max of [0, -30, 45, 90.5, "60"]) expect(await problem("9:00", "17:00", max)).toContain("longest booking");
+    expect(await rules()).toEqual(DEFAULT_RULES);
+  });
+});

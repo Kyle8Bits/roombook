@@ -11,6 +11,11 @@ export function toMinutes(t: string): number | null {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
+/** "H:MM" for minutes since midnight on the hour or half hour. */
+export function toTime(minutes: number): string {
+  return `${Math.floor(minutes / 60)}:${minutes % 60 === 0 ? "00" : "30"}`;
+}
+
 export function isDate(d: unknown): d is string {
   return typeof d === "string" && DATE.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
 }

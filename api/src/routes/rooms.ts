@@ -1,27 +1,44 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { byStart, isDate } from "../time.js";
+import { CLOSE, OPEN, byStart, isDate, toMinutes, toTime } from "../time.js";
 
-type RoomBody = { name?: unknown; floor?: unknown; capacity?: unknown };
+type RoomBody = { name?: unknown; floor?: unknown; capacity?: unknown; opens?: unknown; closes?: unknown; maxMinutes?: unknown };
+type Hours = { opens: string; closes: string; maxMinutes: number | null };
 type Params = { id: string };
 
-/** The room fields from a request body, or a message saying what's wrong. */
-function roomFields(body: RoomBody | undefined): { name: string; floor: number; capacity: number } | string {
+const DEFAULT_HOURS: Hours = { opens: "8:00", closes: "20:00", maxMinutes: null };
+const ROOMS = "SELECT id, name, floor, capacity, open_time AS opens, close_time AS closes, max_minutes AS maxMinutes FROM rooms";
+
+/** Minutes since midnight for an opening or closing time on the half hour within 8:00–20:00, else null. */
+function hourMinutes(t: unknown): number | null {
+  const m = typeof t === "string" ? toMinutes(t) : null;
+  return m !== null && m >= OPEN && m <= CLOSE ? m : null;
+}
+
+/** The room fields from a request body, or a message saying what's wrong. Hours left out keep `current`'s. */
+function roomFields(body: RoomBody | undefined, current: Hours): ({ name: string; floor: number; capacity: number } & Hours) | string {
   const name = typeof body?.name === "string" ? body.name.trim() : "";
-  const { floor, capacity } = body ?? {};
+  const { floor, capacity, opens = current.opens, closes = current.closes, maxMinutes = current.maxMinutes } = body ?? {};
   if (!name || name.length > 60) return "A room needs a name of at most 60 characters.";
   if (!Number.isInteger(floor)) return "The floor must be a whole number.";
   if (!Number.isInteger(capacity) || (capacity as number) < 1) return "The capacity must be a whole number of at least 1.";
-  return { name, floor: floor as number, capacity: capacity as number };
+  const open = hourMinutes(opens);
+  const close = hourMinutes(closes);
+  if (open === null || close === null) return "Opening hours must be on the hour or half hour, between 8:00 and 20:00.";
+  if (close <= open) return "The room must close after it opens.";
+  if (maxMinutes !== null && (!Number.isInteger(maxMinutes) || (maxMinutes as number) < 30 || (maxMinutes as number) % 30 !== 0)) {
+    return "The longest booking must be at least 30 minutes, in half-hour steps, or no limit.";
+  }
+  return { name, floor: floor as number, capacity: capacity as number, opens: toTime(open), closes: toTime(close), maxMinutes: maxMinutes as number | null };
 }
 
 export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
-  const getRoom = db.prepare("SELECT id, name, floor, capacity FROM rooms WHERE id = ?");
+  const getRoom = db.prepare(`${ROOMS} WHERE id = ?`);
 
   app.get("/api/rooms", async (req, reply) => {
     if (!requireUser(req, reply)) return reply;
-    return db.prepare("SELECT id, name, floor, capacity FROM rooms ORDER BY name").all();
+    return db.prepare(`${ROOMS} ORDER BY name`).all();
   });
 
   app.get<{ Params: Params }>("/api/rooms/:id", async (req, reply) => {
@@ -43,20 +60,29 @@ export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
 
   app.post<{ Body: RoomBody }>("/api/rooms", async (req, reply) => {
     if (!requireAdmin(req, reply)) return reply;
-    const fields = roomFields(req.body);
+    const fields = roomFields(req.body, DEFAULT_HOURS);
     if (typeof fields === "string") return reply.code(400).send({ error: fields });
-    const { lastInsertRowid } = db.prepare("INSERT INTO rooms (name, floor, capacity) VALUES (?, ?, ?)").run(fields.name, fields.floor, fields.capacity);
+    const { lastInsertRowid } = db
+      .prepare(
+        `INSERT INTO rooms (name, floor, capacity, open_time, close_time, max_minutes)
+         VALUES (@name, @floor, @capacity, @opens, @closes, @maxMinutes)`,
+      )
+      .run(fields);
     return reply.code(201).send(getRoom.get(lastInsertRowid));
   });
 
   app.put<{ Params: Params; Body: RoomBody }>("/api/rooms/:id", async (req, reply) => {
     if (!requireAdmin(req, reply)) return reply;
-    const fields = roomFields(req.body);
+    const id = Number(req.params.id);
+    const room = getRoom.get(id) as Hours | undefined;
+    if (!room) return reply.code(404).send({ error: "No such room." });
+    const fields = roomFields(req.body, room);
     if (typeof fields === "string") return reply.code(400).send({ error: fields });
-    const { changes } = db
-      .prepare("UPDATE rooms SET name = ?, floor = ?, capacity = ? WHERE id = ?")
-      .run(fields.name, fields.floor, fields.capacity, Number(req.params.id));
-    return changes ? getRoom.get(Number(req.params.id)) : reply.code(404).send({ error: "No such room." });
+    db.prepare(
+      `UPDATE rooms SET name = @name, floor = @floor, capacity = @capacity, open_time = @opens, close_time = @closes, max_minutes = @maxMinutes
+       WHERE id = @id`,
+    ).run({ ...fields, id });
+    return getRoom.get(id);
   });
 
   app.delete<{ Params: Params }>("/api/rooms/:id", async (req, reply) => {
