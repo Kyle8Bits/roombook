@@ -52,7 +52,7 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
     // Upcoming bookings made before their room's hours or limit changed may no longer fit them.
     return (db.prepare(LIST).all() as Listed[]).sort(byDateAndStart).map((b) => ({
       ...b,
-      breaksRules: b.date >= from ? ruleProblem(rooms.get(b.roomId)!, b, true) : null,
+      breaksRules: b.date >= from ? ruleProblem(rooms.get(b.roomId)!, b, { changedRules: true }) : null,
     }));
   });
 

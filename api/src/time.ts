@@ -46,18 +46,18 @@ function duration(minutes: number): string {
 
 /**
  * Why a booking that passes timeProblem breaks its room's hours or longest booking, or null when it doesn't.
- * `now` words it for a booking made before the room's rules changed.
+ * `changedRules` words it for a booking made before the room's rules changed.
  */
-export function ruleProblem(room: RoomRules, r: Range, now = false): string | null {
+export function ruleProblem(room: RoomRules, r: Range, { changedRules = false } = {}): string | null {
   const s = toMinutes(r.start) ?? 0;
   const e = toMinutes(r.end) ?? 0;
   if (s < (toMinutes(room.opens) ?? OPEN) || e > (toMinutes(room.closes) ?? CLOSE)) {
     const hours = `${room.opens}–${room.closes}`;
-    return now ? `Outside hours: ${room.name} is now open ${hours}.` : `${room.name} is open ${hours}.`;
+    return changedRules ? `Outside hours: ${room.name} is now open ${hours}.` : `${room.name} is open ${hours}.`;
   }
   if (room.maxMinutes !== null && e - s > room.maxMinutes) {
     const most = duration(room.maxMinutes);
-    return now ? `Over the limit: ${room.name} can now be booked for at most ${most}.` : `${room.name} can be booked for at most ${most}.`;
+    return changedRules ? `Over the limit: ${room.name} can now be booked for at most ${most}.` : `${room.name} can be booked for at most ${most}.`;
   }
   return null;
 }
