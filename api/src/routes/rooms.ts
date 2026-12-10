@@ -1,13 +1,19 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { CLOSE, type Hours, OPEN, byStart, isDate, toMinutes, toTime } from "../time.js";
+import { CLOSE, type Hours, OPEN, type RoomRules, byStart, isDate, toMinutes, toTime } from "../time.js";
 
 type RoomBody = { name?: unknown; floor?: unknown; capacity?: unknown; opens?: unknown; closes?: unknown; maxMinutes?: unknown };
 type Params = { id: string };
+type Room = RoomRules & { id: number; floor: number; capacity: number };
 
 const DEFAULT_HOURS: Hours = { opens: toTime(OPEN), closes: toTime(CLOSE), maxMinutes: null };
-export const ROOMS = "SELECT id, name, floor, capacity, open_time AS opens, close_time AS closes, max_minutes AS maxMinutes FROM rooms";
+const ROOMS = "SELECT id, name, floor, capacity, open_time AS opens, close_time AS closes, max_minutes AS maxMinutes FROM rooms";
+
+/** The room with this id, or undefined when there is none. */
+export function findRoom(db: Db, id: number): Room | undefined {
+  return db.prepare(`${ROOMS} WHERE id = ?`).get(id) as Room | undefined;
+}
 
 /** Minutes since midnight for an opening or closing time on the half hour within 8:00–20:00, else null. */
 function hourMinutes(t: unknown): number | null {
@@ -33,8 +39,6 @@ function roomFields(body: RoomBody | undefined, current: Hours): ({ name: string
 }
 
 export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
-  const getRoom = db.prepare(`${ROOMS} WHERE id = ?`);
-
   app.get("/api/rooms", async (req, reply) => {
     if (!requireUser(req, reply)) return reply;
     return db.prepare(`${ROOMS} ORDER BY name`).all();
@@ -42,7 +46,7 @@ export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
 
   app.get<{ Params: Params }>("/api/rooms/:id", async (req, reply) => {
     if (!requireUser(req, reply)) return reply;
-    return getRoom.get(Number(req.params.id)) ?? reply.code(404).send({ error: "No such room." });
+    return findRoom(db, Number(req.params.id)) ?? reply.code(404).send({ error: "No such room." });
   });
 
   app.get<{ Params: Params; Querystring: { date?: string } }>("/api/rooms/:id/bookings", async (req, reply) => {
@@ -67,13 +71,13 @@ export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
          VALUES (@name, @floor, @capacity, @opens, @closes, @maxMinutes)`,
       )
       .run(fields);
-    return reply.code(201).send(getRoom.get(lastInsertRowid));
+    return reply.code(201).send(findRoom(db, Number(lastInsertRowid)));
   });
 
   app.put<{ Params: Params; Body: RoomBody }>("/api/rooms/:id", async (req, reply) => {
     if (!requireAdmin(req, reply)) return reply;
     const id = Number(req.params.id);
-    const room = getRoom.get(id) as Hours | undefined;
+    const room = findRoom(db, id);
     if (!room) return reply.code(404).send({ error: "No such room." });
     const fields = roomFields(req.body, room);
     if (typeof fields === "string") return reply.code(400).send({ error: fields });
@@ -81,7 +85,7 @@ export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
       `UPDATE rooms SET name = @name, floor = @floor, capacity = @capacity, open_time = @opens, close_time = @closes, max_minutes = @maxMinutes
        WHERE id = @id`,
     ).run({ ...fields, id });
-    return getRoom.get(id);
+    return findRoom(db, id);
   });
 
   app.delete<{ Params: Params }>("/api/rooms/:id", async (req, reply) => {

@@ -1,8 +1,8 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { type Hours, type Range, type RoomRules, byStart, isDate, overlaps, ruleProblem, timeProblem, today } from "../time.js";
-import { ROOMS } from "./rooms.js";
+import { type Hours, type Range, byStart, isDate, overlaps, ruleProblem, timeProblem, today } from "../time.js";
+import { findRoom } from "./rooms.js";
 
 type BookingBody = { roomId?: unknown; date?: unknown; start?: unknown; end?: unknown };
 type Listed = Range & { date: string };
@@ -21,7 +21,7 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
     const user = requireUser(req, reply);
     if (!user) return reply;
     const { roomId, date, start, end } = req.body ?? {};
-    const room = Number.isInteger(roomId) ? (db.prepare(`${ROOMS} WHERE id = ?`).get(roomId) as RoomRules | undefined) : undefined;
+    const room = Number.isInteger(roomId) ? findRoom(db, roomId as number) : undefined;
     if (!room) return reply.code(400).send({ error: "Choose a room." });
     if (!isDate(date)) return reply.code(400).send({ error: "Choose a date." });
     if (typeof start !== "string" || typeof end !== "string") return reply.code(400).send({ error: "Choose a start and an end time." });
