@@ -1,15 +1,16 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { type Range, type RoomRules, byStart, isDate, overlaps, ruleProblem, timeProblem, today } from "../time.js";
+import { type Hours, type Range, type RoomRules, byStart, isDate, overlaps, ruleProblem, timeProblem, today } from "../time.js";
 import { ROOMS } from "./rooms.js";
 
 type BookingBody = { roomId?: unknown; date?: unknown; start?: unknown; end?: unknown };
-type Listed = Range & { date: string; roomId: number };
+type Listed = Range & { date: string };
 
-const LIST = `SELECT b.id, b.room_id AS roomId, r.name AS roomName, b.date, b.start_time AS start, b.end_time AS end,
-                     b.user_id AS userId, u.name AS userName, u.email AS userEmail
-              FROM bookings b JOIN rooms r ON r.id = b.room_id JOIN users u ON u.id = b.user_id`;
+const COLUMNS = `b.id, b.room_id AS roomId, r.name AS roomName, b.date, b.start_time AS start, b.end_time AS end,
+                 b.user_id AS userId, u.name AS userName, u.email AS userEmail`;
+const FROM = "FROM bookings b JOIN rooms r ON r.id = b.room_id JOIN users u ON u.id = b.user_id";
+const LIST = `SELECT ${COLUMNS} ${FROM}`;
 
 function byDateAndStart(a: Listed, b: Listed): number {
   return a.date.localeCompare(b.date) || byStart(a, b);
@@ -47,12 +48,14 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
 
   app.get("/api/bookings", async (req, reply) => {
     if (!requireAdmin(req, reply)) return reply;
-    const rooms = new Map((db.prepare(ROOMS).all() as (RoomRules & { id: number })[]).map((r) => [r.id, r]));
+    const rows = db
+      .prepare(`SELECT ${COLUMNS}, r.open_time AS opens, r.close_time AS closes, r.max_minutes AS maxMinutes ${FROM}`)
+      .all() as (Listed & Hours & { roomName: string })[];
     const from = today();
     // Upcoming bookings made before their room's hours or limit changed may no longer fit them.
-    return (db.prepare(LIST).all() as Listed[]).sort(byDateAndStart).map((b) => ({
+    return rows.sort(byDateAndStart).map(({ opens, closes, maxMinutes, ...b }) => ({
       ...b,
-      breaksRules: b.date >= from ? ruleProblem(rooms.get(b.roomId)!, b, { changedRules: true }) : null,
+      breaksRules: b.date >= from ? ruleProblem({ name: b.roomName, opens, closes, maxMinutes }, b, { changedRules: true }) : null,
     }));
   });
 
