@@ -6,7 +6,7 @@ import { CLOSE, type Hours, OPEN, byStart, isDate, toMinutes, toTime } from "../
 type RoomBody = { name?: unknown; floor?: unknown; capacity?: unknown; opens?: unknown; closes?: unknown; maxMinutes?: unknown };
 type Params = { id: string };
 
-const DEFAULT_HOURS: Hours = { opens: "8:00", closes: "20:00", maxMinutes: null };
+const DEFAULT_HOURS: Hours = { opens: toTime(OPEN), closes: toTime(CLOSE), maxMinutes: null };
 export const ROOMS = "SELECT id, name, floor, capacity, open_time AS opens, close_time AS closes, max_minutes AS maxMinutes FROM rooms";
 
 /** Minutes since midnight for an opening or closing time on the half hour within 8:00–20:00, else null. */
