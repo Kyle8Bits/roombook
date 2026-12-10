@@ -44,7 +44,10 @@ export function BookingList({ path, showWho, emptyText }: { path: string; showWh
             {bookings.map((b) => (
               <tr key={b.id}>
                 <td>{b.date}</td>
-                <td>{b.start}–{b.end}</td>
+                <td>
+                  {b.start}–{b.end}
+                  {b.outsideHours && <span className="badge">Outside opening hours</span>}
+                </td>
                 <td>{b.roomName}</td>
                 {showWho && <td>{b.userName} ({b.userEmail})</td>}
                 <td>

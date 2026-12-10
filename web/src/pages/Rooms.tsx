@@ -1,14 +1,21 @@
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { type Room, api } from "../api";
 import { useAuth } from "../auth";
+import { TimeSelect } from "../components/TimeSelect";
+import { LENGTHS, TIMES, duration, toMinutes } from "../hours";
 
-type Draft = { name: string; floor: string; capacity: string };
-const EMPTY: Draft = { name: "", floor: "", capacity: "" };
+// maxMinutes "" means no limit.
+type Draft = { name: string; floor: string; capacity: string; openTime: string; closeTime: string; maxMinutes: string };
+/** Closing times a room opening at `open` can have: any later half hour. */
+const closingTimes = (open: string) => TIMES.filter((t) => toMinutes(t) > toMinutes(open));
+
+const EMPTY: Draft = { name: "", floor: "", capacity: "", openTime: "8:00", closeTime: "20:00", maxMinutes: "" };
 
 function RoomForm({ initial, submitLabel, onSave, onCancel }: { initial: Draft; submitLabel: string; onSave: (d: Draft) => Promise<void>; onCancel?: () => void }) {
   const [draft, setDraft] = useState(initial);
   const [error, setError] = useState("");
+  const id = useId();
   async function submit(e: FormEvent) {
     e.preventDefault();
     setError("");
@@ -24,6 +31,25 @@ function RoomForm({ initial, submitLabel, onSave, onCancel }: { initial: Draft; 
       <input aria-label="Room name" placeholder="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
       <input aria-label="Floor" placeholder="Floor" type="number" value={draft.floor} onChange={(e) => setDraft({ ...draft, floor: e.target.value })} />
       <input aria-label="Capacity" placeholder="Capacity" type="number" min={1} value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.value })} />
+      <TimeSelect
+        id={`${id}-opens`}
+        label="Opens"
+        value={draft.openTime}
+        options={TIMES.slice(0, -1)}
+        onChange={(t) => setDraft({ ...draft, openTime: t, closeTime: closingTimes(t).includes(draft.closeTime) ? draft.closeTime : closingTimes(t)[0] })}
+      />
+      <TimeSelect id={`${id}-closes`} label="Closes" value={draft.closeTime} options={closingTimes(draft.openTime)} onChange={(t) => setDraft({ ...draft, closeTime: t })} />
+      <label htmlFor={`${id}-longest`}>
+        Longest booking
+        <select id={`${id}-longest`} value={draft.maxMinutes} onChange={(e) => setDraft({ ...draft, maxMinutes: e.target.value })}>
+          <option value="">No limit</option>
+          {LENGTHS.map((m) => (
+            <option key={m} value={m}>
+              {duration(m)}
+            </option>
+          ))}
+        </select>
+      </label>
       <button type="submit">{submitLabel}</button>
       {onCancel && <button type="button" onClick={onCancel}>Cancel</button>}
       {error && <p role="alert" className="error">{error}</p>}
@@ -31,7 +57,14 @@ function RoomForm({ initial, submitLabel, onSave, onCancel }: { initial: Draft; 
   );
 }
 
-const toBody = (d: Draft) => ({ name: d.name, floor: Number(d.floor), capacity: Number(d.capacity) });
+const toBody = (d: Draft) => ({
+  name: d.name,
+  floor: Number(d.floor),
+  capacity: Number(d.capacity),
+  openTime: d.openTime,
+  closeTime: d.closeTime,
+  maxMinutes: d.maxMinutes ? Number(d.maxMinutes) : null,
+});
 
 export function Rooms() {
   const { user } = useAuth();
@@ -68,6 +101,8 @@ export function Rooms() {
               <th>Name</th>
               <th>Floor</th>
               <th>Capacity</th>
+              <th>Hours</th>
+              <th>Longest booking</th>
               {isAdmin && <th>Actions</th>}
             </tr>
           </thead>
@@ -75,9 +110,16 @@ export function Rooms() {
             {rooms.map((room) =>
               editing === room.id ? (
                 <tr key={room.id}>
-                  <td colSpan={4}>
+                  <td colSpan={6}>
                     <RoomForm
-                      initial={{ name: room.name, floor: String(room.floor), capacity: String(room.capacity) }}
+                      initial={{
+                        name: room.name,
+                        floor: String(room.floor),
+                        capacity: String(room.capacity),
+                        openTime: room.openTime,
+                        closeTime: room.closeTime,
+                        maxMinutes: room.maxMinutes === null ? "" : String(room.maxMinutes),
+                      }}
                       submitLabel="Save"
                       onSave={async (d) => {
                         await api("PUT", `/rooms/${room.id}`, toBody(d));
@@ -93,6 +135,8 @@ export function Rooms() {
                   <td><Link to={`/rooms/${room.id}`}>{room.name}</Link></td>
                   <td>{room.floor}</td>
                   <td>{room.capacity}</td>
+                  <td>{room.openTime}–{room.closeTime}</td>
+                  <td>{room.maxMinutes === null ? "No limit" : duration(room.maxMinutes)}</td>
                   {isAdmin && (
                     <td>
                       <button type="button" onClick={() => setEditing(room.id)}>Edit</button>

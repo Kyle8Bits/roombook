@@ -1,6 +1,7 @@
 export type Role = "admin" | "member";
 export type User = { id: number; email: string; name: string; role: Role };
-export type Room = { id: number; name: string; floor: number; capacity: number };
+/** A room; it can be booked between openTime and closeTime ("H:MM"), for at most maxMinutes (null: no limit). */
+export type Room = { id: number; name: string; floor: number; capacity: number; openTime: string; closeTime: string; maxMinutes: number | null };
 export type Booking = {
   id: number;
   roomId?: number;
@@ -11,6 +12,8 @@ export type Booking = {
   userId: number;
   userName: string;
   userEmail?: string;
+  /** All bookings (admins) only: the booking lies outside its room's current opening hours. */
+  outsideHours?: boolean;
 };
 
 export class ApiError extends Error {

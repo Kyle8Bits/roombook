@@ -102,3 +102,90 @@ describe("bookings", () => {
     expect((await call("admin", "GET", "/api/bookings")).json()).toHaveLength(1);
   });
 });
+
+const TRAINING = 4;
+const hours = (who: string, body: object, roomId = TRAINING) =>
+  call(who, "PUT", `/api/rooms/${roomId}`, { name: "Training", floor: 1, capacity: 20, ...body });
+
+describe("room hours and longest booking", () => {
+  it("starts every existing room at 8:00–20:00 with no limit", async () => {
+    const rooms = (await call("member", "GET", "/api/rooms")).json();
+    for (const room of rooms) expect(room).toMatchObject({ openTime: "8:00", closeTime: "20:00", maxMinutes: null });
+  });
+
+  it("lets an admin set a room's hours and longest booking", async () => {
+    const res = await hours("admin", { openTime: "9:00", closeTime: "17:00", maxMinutes: 120 });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ openTime: "9:00", closeTime: "17:00", maxMinutes: 120 });
+    expect((await call("member", "GET", `/api/rooms/${TRAINING}`)).json()).toMatchObject({ openTime: "9:00", closeTime: "17:00", maxMinutes: 120 });
+    const created = await call("admin", "POST", "/api/rooms", { name: "Lab", floor: 1, capacity: 6, openTime: "10:00", closeTime: "12:30", maxMinutes: 30 });
+    expect(created.json()).toMatchObject({ openTime: "10:00", closeTime: "12:30", maxMinutes: 30 });
+  });
+
+  it("keeps a room's hours when an edit leaves them out", async () => {
+    await hours("admin", { openTime: "9:00", closeTime: "17:00", maxMinutes: 120 });
+    expect((await hours("admin", { openTime: undefined, closeTime: undefined, maxMinutes: undefined, capacity: 18 })).json()).toMatchObject({
+      capacity: 18, openTime: "9:00", closeTime: "17:00", maxMinutes: 120,
+    });
+    expect((await hours("admin", { maxMinutes: null })).json()).toMatchObject({ maxMinutes: null });
+  });
+
+  it("refuses hours and limits that don't make sense", async () => {
+    for (const bad of [
+      { openTime: "7:30", closeTime: "17:00" },
+      { openTime: "9:00", closeTime: "20:30" },
+      { openTime: "9:15", closeTime: "17:00" },
+      { openTime: "17:00", closeTime: "9:00" },
+      { openTime: "9:00", closeTime: "9:00" },
+      { maxMinutes: 0 },
+      { maxMinutes: 45 },
+      { maxMinutes: 750 },
+      { maxMinutes: "2h" },
+    ]) {
+      const res = await hours("admin", bad);
+      expect(res.statusCode, JSON.stringify(bad)).toBe(400);
+      expect(res.json().error).toBeTruthy();
+    }
+    expect((await call("member", "GET", `/api/rooms/${TRAINING}`)).json()).toMatchObject({ openTime: "8:00", closeTime: "20:00", maxMinutes: null });
+  });
+
+  it("lets only admins change hours", async () => {
+    expect((await hours("member", { openTime: "9:00", closeTime: "17:00", maxMinutes: 120 })).statusCode).toBe(403);
+    expect((await call("member", "GET", `/api/rooms/${TRAINING}`)).json()).toMatchObject({ openTime: "8:00", closeTime: "20:00", maxMinutes: null });
+  });
+
+  it("refuses bookings outside the room's hours, for members and admins", async () => {
+    await hours("admin", { openTime: "9:00", closeTime: "17:00", maxMinutes: 120 });
+    for (const [who, start, end] of [["member", "8:30", "9:30"], ["member", "16:00", "17:30"], ["admin", "8:00", "9:00"]]) {
+      const res = await book(who, TRAINING, start, end);
+      expect(res.statusCode, `${who} ${start}-${end}`).toBe(400);
+      expect(res.json().error).toBe("Training is open 9:00–17:00.");
+    }
+    expect((await book("member", TRAINING, "9:00", "10:00")).statusCode).toBe(201);
+    expect((await book("member", TRAINING, "16:00", "17:00")).statusCode).toBe(201);
+  });
+
+  it("refuses bookings longer than the room's limit and accepts exactly the limit", async () => {
+    await hours("admin", { openTime: "9:00", closeTime: "17:00", maxMinutes: 120 });
+    const long = await book("member", TRAINING, "10:00", "12:30");
+    expect(long.statusCode).toBe(400);
+    expect(long.json().error).toBe("Training can be booked for at most 2 hours.");
+    expect((await book("admin", TRAINING, "13:00", "15:30")).statusCode).toBe(400);
+    expect((await book("member", TRAINING, "10:00", "12:00")).statusCode).toBe(201);
+    await hours("admin", { maxMinutes: 90 });
+    expect((await book("member", TRAINING, "13:00", "15:00")).json().error).toBe("Training can be booked for at most 1½ hours.");
+  });
+
+  it("keeps bookings made before the hours changed and marks those now outside them for admins", async () => {
+    const early = (await book("member", TRAINING, "8:00", "9:00")).json();
+    const middle = (await book("member", TRAINING, "12:00", "13:00")).json();
+    const late = (await book("member2", TRAINING, "16:30", "18:00")).json();
+    const other = (await book("member", 1, "8:00", "9:00")).json();
+    await hours("admin", { openTime: "9:00", closeTime: "17:00", maxMinutes: 120 });
+    const all = (await call("admin", "GET", "/api/bookings")).json() as { id: number; outsideHours: boolean }[];
+    expect(all.map((b) => b.id).sort()).toEqual([early.id, middle.id, late.id, other.id].sort());
+    const flag = Object.fromEntries(all.map((b) => [b.id, b.outsideHours]));
+    expect(flag).toEqual({ [early.id]: true, [middle.id]: false, [late.id]: true, [other.id]: false });
+    expect((await call("member", "GET", "/api/bookings/mine")).json()).toHaveLength(3);
+  });
+});

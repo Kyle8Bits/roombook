@@ -29,6 +29,7 @@ npm run build       # web production build
 ## Rules
 
 - Bookings are between 8:00 and 20:00, in half-hour steps, and must end after they start.
+- Each room has its own opening hours inside 8:00–20:00 and, optionally, a longest booking; admins set them with the room. Bookings must fit both (admins' too). Existing bookings stay when the hours change; All bookings marks those now outside the room's hours.
 - A room can't be booked twice at the same time. Touching bookings are fine: 10:00–11:00 and 11:00–12:00.
 - Members cancel only their own bookings; admins can cancel any. Only admins add, edit or delete rooms.
 - The API enforces every rule; the web app only offers what the API accepts.
