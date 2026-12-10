@@ -26,9 +26,18 @@ function RoomForm({ initial, submitLabel, onSave, onCancel }: { initial: Draft; 
   }
   return (
     <form className="row" onSubmit={submit}>
-      <input aria-label="Room name" placeholder="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-      <input aria-label="Floor" placeholder="Floor" type="number" value={draft.floor} onChange={(e) => setDraft({ ...draft, floor: e.target.value })} />
-      <input aria-label="Capacity" placeholder="Capacity" type="number" min={1} value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.value })} />
+      <label htmlFor={`${id}name`}>
+        Room name
+        <input id={`${id}name`} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+      </label>
+      <label htmlFor={`${id}floor`}>
+        Floor
+        <input id={`${id}floor`} type="number" value={draft.floor} onChange={(e) => setDraft({ ...draft, floor: e.target.value })} />
+      </label>
+      <label htmlFor={`${id}capacity`}>
+        Capacity
+        <input id={`${id}capacity`} type="number" min={1} value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.value })} />
+      </label>
       <TimeSelect id={`${id}opens`} label="Opens" value={draft.opens} options={DAY_TIMES} onChange={(opens) => setDraft({ ...draft, opens })} />
       <TimeSelect id={`${id}closes`} label="Closes" value={draft.closes} options={DAY_TIMES} onChange={(closes) => setDraft({ ...draft, closes })} />
       <label htmlFor={`${id}max`}>
