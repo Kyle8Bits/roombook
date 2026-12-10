@@ -12,6 +12,8 @@ export type Booking = {
   userId: number;
   userName: string;
   userEmail?: string;
+  /** All bookings only: why an upcoming booking no longer fits its room's hours or limit. */
+  breaksRules?: string | null;
 };
 
 export class ApiError extends Error {
