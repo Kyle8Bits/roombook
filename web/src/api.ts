@@ -1,6 +1,7 @@
 export type Role = "admin" | "member";
 export type User = { id: number; email: string; name: string; role: Role };
-export type Room = { id: number; name: string; floor: number; capacity: number };
+/** opens and closes are "H:MM"; maxMinutes null means bookings of any length. */
+export type Room = { id: number; name: string; floor: number; capacity: number; opens: string; closes: string; maxMinutes: number | null };
 export type Booking = {
   id: number;
   roomId?: number;
