@@ -8,7 +8,7 @@ type Hours = { opens: string; closes: string; maxMinutes: number | null };
 type Params = { id: string };
 
 const DEFAULT_HOURS: Hours = { opens: "8:00", closes: "20:00", maxMinutes: null };
-const ROOMS = "SELECT id, name, floor, capacity, open_time AS opens, close_time AS closes, max_minutes AS maxMinutes FROM rooms";
+export const ROOMS = "SELECT id, name, floor, capacity, open_time AS opens, close_time AS closes, max_minutes AS maxMinutes FROM rooms";
 
 /** Minutes since midnight for an opening or closing time on the half hour within 8:00–20:00, else null. */
 function hourMinutes(t: unknown): number | null {

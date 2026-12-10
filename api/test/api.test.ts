@@ -150,3 +150,43 @@ describe("room hours and longest booking", () => {
     expect(await rules()).toEqual(DEFAULT_RULES);
   });
 });
+
+describe("booking within a room's hours and limit", () => {
+  it("refuses a booking outside the room's hours, for admins too, and accepts one from opening or up to closing", async () => {
+    await setRules("9:00", "17:00", null);
+    for (const who of ["member", "admin"]) {
+      for (const [start, end] of [["8:30", "9:30"], ["16:30", "17:30"]]) {
+        const res = await book(who, TRAINING, start, end);
+        expect(res.statusCode).toBe(400);
+        expect(res.json().error).toBe("Training is open 9:00–17:00.");
+      }
+    }
+    expect((await book("member", TRAINING, "9:00", "10:00")).statusCode).toBe(201);
+    expect((await book("admin", TRAINING, "16:00", "17:00")).statusCode).toBe(201);
+  });
+
+  it("refuses a booking longer than the room's limit, for admins too, and accepts one at the limit", async () => {
+    await setRules("8:00", "20:00", 120);
+    for (const who of ["member", "admin"]) {
+      const res = await book(who, TRAINING, "10:00", "12:30");
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe("Training can be booked for at most 2 hours.");
+    }
+    expect((await book("member", TRAINING, "13:00", "15:00")).statusCode).toBe(201);
+  });
+
+  it("words the limit in minutes or hours", async () => {
+    for (const [max, words] of [[30, "30 minutes"], [60, "1 hour"], [90, "1.5 hours"]] as const) {
+      await setRules("8:00", "20:00", max);
+      expect((await book("member", TRAINING, "8:00", "12:00")).json().error).toBe(`Training can be booked for at most ${words}.`);
+    }
+  });
+
+  it("keeps existing bookings when the hours or limit change", async () => {
+    const booked = (await book("member", TRAINING, "8:00", "12:00")).json();
+    expect((await setRules("9:00", "17:00", 120)).statusCode).toBe(200);
+    expect((await call("member", "GET", "/api/bookings/mine")).json()).toEqual([booked]);
+    expect((await call("member", "GET", `/api/rooms/${TRAINING}/bookings?date=2026-03-02`)).json()).toMatchObject([{ id: booked.id }]);
+    expect((await call("admin", "GET", "/api/bookings")).json()).toMatchObject([{ id: booked.id }]);
+  });
+});
