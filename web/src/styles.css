@@ -30,3 +30,4 @@ td button { margin-right: 8px; }
 .muted { color: var(--muted); }
 .error { color: var(--error); }
 .ok { color: var(--ok); }
+.badge { display: inline-block; margin-left: 8px; padding: 1px 8px; border: 1px solid var(--error); border-radius: 999px; color: var(--error); font-size: 13px; }
