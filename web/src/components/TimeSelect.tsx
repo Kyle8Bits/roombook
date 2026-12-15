@@ -12,7 +12,7 @@ export function TimeSelect({ id, label, value, onChange, placeholder }: Props) {
       {label}
       <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
         {placeholder !== undefined && <option value="">{placeholder}</option>}
-        {TIMES.map((t) => (
+        {(value && !TIMES.includes(value) ? [value, ...TIMES] : TIMES).map((t) => (
           <option key={t} value={t}>
             {t}
           </option>
