@@ -44,5 +44,11 @@ export function fitEnd(ends: string[], end: string): string {
   return toMinutes(end) > toMinutes(ends[ends.length - 1]) ? ends[ends.length - 1] : ends[0];
 }
 
+/** The slot the booking form starts on: 10:00 when the room allows it, else opening, for an hour or as long as allowed. */
+export function defaultSlot(room: Room): { start: string; end: string } {
+  const start = startTimes(room).includes("10:00") ? "10:00" : room.opens;
+  return { start, end: fitEnd(endTimes(room, start), fromMinutes(toMinutes(start) + 60)) };
+}
+
 /** "1 upcoming booking no longer fits", "3 upcoming bookings no longer fit". */
 export const noLongerFit = (n: number) => `${n} upcoming booking${n === 1 ? "" : "s"} no longer fit${n === 1 ? "s" : ""}`;

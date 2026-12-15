@@ -2,25 +2,25 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { type Booking, type Room, api, today } from "../api";
 import { TimeSelect } from "../components/TimeSelect";
-import { endTimes, fitEnd, fromMinutes, longLimit, startTimes, toMinutes } from "../hours";
+import { defaultSlot, endTimes, fitEnd, longLimit, startTimes } from "../hours";
 
 export function RoomPage() {
   const id = Number(useParams().id);
   const [room, setRoom] = useState<Room | null>(null);
   const [date, setDate] = useState(today());
   const [bookings, setBookings] = useState<Booking[] | null>(null);
-  const [start, setStart] = useState("10:00");
-  const [end, setEnd] = useState("11:00");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
     api<Room>("GET", `/rooms/${id}`)
       .then((r) => {
-        const s = startTimes(r).includes("10:00") ? "10:00" : r.opens;
+        const slot = defaultSlot(r);
         setRoom(r);
-        setStart(s);
-        setEnd(fitEnd(endTimes(r, s), fromMinutes(toMinutes(s) + 60)));
+        setStart(slot.start);
+        setEnd(slot.end);
       })
       .catch((e) => setError(e.message));
   }, [id]);
