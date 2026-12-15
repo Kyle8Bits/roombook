@@ -93,12 +93,111 @@ describe("bookings", () => {
     expect((await call("member2", "DELETE", `/api/bookings/${a.id}`)).statusCode).toBe(403);
     expect((await call("member", "DELETE", `/api/bookings/${a.id}`)).statusCode).toBe(204);
     expect((await call("admin", "DELETE", `/api/bookings/${b.id}`)).statusCode).toBe(204);
-    expect((await call("member", "GET", "/api/bookings/mine")).json()).toEqual([]);
+    const mine = (await call("member", "GET", "/api/bookings/mine")).json();
+    expect(mine.map((x: { id: number; cancelledBy: string | null }) => [x.id, x.cancelledBy])).toEqual([[b.id, "admin"]]);
   });
 
   it("shows all bookings to admins only", async () => {
     await book("member", 1, "10:00", "11:00");
     expect((await call("member", "GET", "/api/bookings")).statusCode).toBe(403);
     expect((await call("admin", "GET", "/api/bookings")).json()).toHaveLength(1);
+  });
+});
+
+const repeat = (who: string, roomId: number, start: string, end: string, weeks: unknown, date = "2026-03-02") =>
+  call(who, "POST", "/api/bookings", { roomId, date, start, end, weeks });
+
+type Listed = { id: number; date: string; start: string; seriesId: number | null; cancelledBy: string | null };
+const mine = async (who: string) => (await call(who, "GET", "/api/bookings/mine")).json() as Listed[];
+const dayOf = async (roomId: number, date: string) => (await call("member", "GET", `/api/rooms/${roomId}/bookings?date=${date}`)).json();
+
+describe("weekly series", () => {
+  it("books the same room and time once a week for the chosen number of weeks", async () => {
+    const res = await repeat("member", 1, "10:00", "11:00", 4);
+    expect(res.statusCode).toBe(201);
+    const made = res.json() as Listed[];
+    expect(made.map((b) => b.date)).toEqual(["2026-03-02", "2026-03-09", "2026-03-16", "2026-03-23"]);
+    expect(new Set(made.map((b) => b.seriesId)).size).toBe(1);
+    expect(made[0].seriesId).not.toBeNull();
+    expect((await mine("member")).map((b) => b.date)).toEqual(["2026-03-02", "2026-03-09", "2026-03-16", "2026-03-23"]);
+    expect(await dayOf(1, "2026-03-23")).toHaveLength(1);
+  });
+
+  it("crosses month ends and books 8 weeks at most", async () => {
+    const made = (await repeat("member", 2, "9:00", "9:30", 8, "2026-12-29")).json() as Listed[];
+    expect(made.map((b) => b.date)).toEqual([
+      "2026-12-29", "2027-01-05", "2027-01-12", "2027-01-19", "2027-01-26", "2027-02-02", "2027-02-09", "2027-02-16",
+    ]);
+  });
+
+  it("refuses a number of weeks outside 2 to 8 and books nothing", async () => {
+    for (const weeks of [0, 1, 9, 2.5, "4", null]) {
+      const res = await repeat("member", 1, "10:00", "11:00", weeks);
+      expect(res.statusCode, `weeks ${JSON.stringify(weeks)}`).toBe(400);
+      expect(res.json().error).toBe("Repeat every week for 2 to 8 weeks.");
+    }
+    expect(await mine("member")).toEqual([]);
+  });
+
+  it("still books a single date when weeks is left out", async () => {
+    const res = await book("member", 1, "10:00", "11:00");
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ date: "2026-03-02", start: "10:00", seriesId: null, cancelledBy: null });
+  });
+
+  it("books nothing when any week clashes, and names every clashing date", async () => {
+    await book("member2", 1, "10:30", "11:30", "2026-03-09");
+    await book("member2", 1, "9:00", "10:30", "2026-03-23");
+    await book("member2", 1, "11:00", "12:00", "2026-03-16"); // touches, no clash
+    const res = await repeat("member", 1, "10:00", "11:00", 4);
+    expect(res.statusCode).toBe(409);
+    expect(res.json().clashes).toEqual(["2026-03-09", "2026-03-23"]);
+    expect(res.json().error).toBe(
+      "Nothing was booked. The room is already booked on 2026-03-09 (10:30–11:30) and 2026-03-23 (9:00–10:30).",
+    );
+    expect(await mine("member")).toEqual([]);
+  });
+
+  it("cancels one date of a series and leaves the others", async () => {
+    const made = (await repeat("member", 1, "10:00", "11:00", 3)).json() as Listed[];
+    expect((await call("member", "DELETE", `/api/bookings/${made[1].id}`)).statusCode).toBe(204);
+    expect((await mine("member")).map((b) => b.date)).toEqual(["2026-03-02", "2026-03-16"]);
+  });
+
+  it("cancels a whole series for its owner or an admin, nobody else", async () => {
+    const a = (await repeat("member", 1, "10:00", "11:00", 3)).json() as Listed[];
+    const b = (await repeat("member", 2, "10:00", "11:00", 2)).json() as Listed[];
+    expect((await call("member2", "DELETE", `/api/series/${a[0].seriesId}`)).statusCode).toBe(403);
+    expect(await mine("member")).toHaveLength(5);
+    expect((await call("member", "DELETE", `/api/series/${a[0].seriesId}`)).statusCode).toBe(204);
+    expect((await mine("member")).map((x) => x.seriesId)).toEqual([b[0].seriesId, b[0].seriesId]);
+    expect((await call("admin", "DELETE", `/api/series/${b[0].seriesId}`)).statusCode).toBe(204);
+    expect((await mine("member")).every((x) => x.cancelledBy === "admin")).toBe(true);
+    expect((await call("member", "DELETE", "/api/series/9999")).statusCode).toBe(404);
+  });
+
+  it("frees the room when an admin cancels, and tells the owner", async () => {
+    const one = (await book("member", 1, "14:00", "15:00")).json() as Listed;
+    const series = (await repeat("member", 2, "10:00", "11:00", 2)).json() as Listed[];
+    expect((await call("admin", "DELETE", `/api/bookings/${one.id}`)).statusCode).toBe(204);
+    expect((await call("admin", "DELETE", `/api/series/${series[0].seriesId}`)).statusCode).toBe(204);
+
+    expect(await dayOf(1, "2026-03-02")).toEqual([]);
+    expect(await dayOf(2, "2026-03-09")).toEqual([]);
+    expect((await book("member2", 1, "14:00", "15:00")).statusCode).toBe(201);
+    expect((await repeat("member2", 2, "10:00", "11:00", 2)).statusCode).toBe(201);
+
+    const own = await mine("member");
+    expect(own.map((b) => [b.date, b.cancelledBy])).toEqual([
+      ["2026-03-02", "admin"], ["2026-03-02", "admin"], ["2026-03-09", "admin"],
+    ]);
+    expect((await call("member", "DELETE", `/api/bookings/${one.id}`)).statusCode).toBe(409);
+    expect((await call("member", "DELETE", `/api/series/${series[0].seriesId}`)).statusCode).toBe(409);
+  });
+
+  it("removes the booking when an admin cancels their own", async () => {
+    const own = (await book("admin", 1, "10:00", "11:00")).json() as Listed;
+    expect((await call("admin", "DELETE", `/api/bookings/${own.id}`)).statusCode).toBe(204);
+    expect(await mine("admin")).toEqual([]);
   });
 });
