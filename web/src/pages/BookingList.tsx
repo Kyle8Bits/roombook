@@ -42,7 +42,7 @@ export function BookingList({ path, admin, emptyText }: { path: string; admin: b
           <p className="warn">{noLongerFit(misfits.length)} their room's hours or longest booking.</p>
           <label className="check">
             <input type="checkbox" checked={onlyMisfits} onChange={(e) => setParams(e.target.checked ? { only: "misfits" } : {}, { replace: true })} />
-            Show only these
+            Show only bookings that no longer fit
           </label>
         </div>
       )}
