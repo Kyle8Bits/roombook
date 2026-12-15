@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { type Booking, api } from "../api";
+import { type Booking, api, weekday } from "../api";
 
-/** One row of the list: a single booking, or every date of a weekly repeat. */
+/** A single booking, or every date of a weekly repeat. */
 type Item = { key: string; seriesId: number | null; dates: Booking[] };
 
 /** Groups a weekly repeat's bookings into one item, placed at its first date; the list arrives in date order. */
@@ -22,6 +22,66 @@ function toItems(bookings: Booking[]): Item[] {
 }
 
 const CANCELLED = <span className="muted">Cancelled by an admin</span>;
+
+type Cancel = (question: string, url: string) => void;
+type RowProps = { showWho: boolean; cancel: Cancel };
+
+const cancelDate = (b: Booking, cancel: Cancel) =>
+  cancel(`Cancel ${b.roomName} on ${b.date}, ${b.start}–${b.end}?`, `/bookings/${b.id}`);
+
+/** Time, room and (for admins) who booked: the same for every date of an item. */
+function Details({ b, showWho }: { b: Booking; showWho: boolean }) {
+  return (
+    <>
+      <td>{b.start}–{b.end}</td>
+      <td>{b.roomName}</td>
+      {showWho && <td>{b.userName} ({b.userEmail})</td>}
+    </>
+  );
+}
+
+function BookingRow({ b, showWho, cancel }: RowProps & { b: Booking }) {
+  return (
+    <tr>
+      <td>{b.date}</td>
+      <Details b={b} showWho={showWho} />
+      <td>{b.cancelledBy ? CANCELLED : <button type="button" onClick={() => cancelDate(b, cancel)}>Cancel</button>}</td>
+    </tr>
+  );
+}
+
+function SeriesRow({ item, showWho, cancel }: RowProps & { item: Item }) {
+  const [first] = item.dates;
+  const open = item.dates.filter((b) => !b.cancelledBy).length;
+  return (
+    <tr>
+      <td>
+        <strong>Every week on {weekday(first.date)}</strong>
+        <ul className="dates">
+          {item.dates.map((b) => (
+            <li key={b.id}>
+              {b.date}{" "}
+              {b.cancelledBy ? CANCELLED : (
+                <button type="button" className="small" onClick={() => cancelDate(b, cancel)}>Cancel this date</button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </td>
+      <Details b={first} showWho={showWho} />
+      <td>
+        {open === 0 ? CANCELLED : (
+          <button
+            type="button"
+            onClick={() => cancel(`Cancel all ${open} dates of ${first.roomName}, every week ${first.start}–${first.end}?`, `/series/${item.seriesId}`)}
+          >
+            Cancel all dates
+          </button>
+        )}
+      </td>
+    </tr>
+  );
+}
 
 /** A list of bookings with Cancel buttons; a weekly repeat is one item. Used by My bookings and All bookings. */
 export function BookingList({ path, showWho, emptyText }: { path: string; showWho: boolean; emptyText: string }) {
@@ -44,14 +104,6 @@ export function BookingList({ path, showWho, emptyText }: { path: string; showWh
     }
   }
 
-  const cancelDate = (b: Booking) => cancel(`Cancel ${b.roomName} on ${b.date}, ${b.start}–${b.end}?`, `/bookings/${b.id}`);
-
-  function cancelAll(item: Item) {
-    const [first] = item.dates;
-    const open = item.dates.filter((b) => !b.cancelledBy).length;
-    return cancel(`Cancel all ${open} dates of ${first.roomName}, every week ${first.start}–${first.end}?`, `/series/${item.seriesId}`);
-  }
-
   return (
     <>
       {error && <p role="alert" className="error">{error}</p>}
@@ -71,42 +123,13 @@ export function BookingList({ path, showWho, emptyText }: { path: string; showWh
             </tr>
           </thead>
           <tbody>
-            {toItems(bookings).map((item) => {
-              const [first] = item.dates;
-              return (
-                <tr key={item.key}>
-                  <td>
-                    {item.seriesId ? (
-                      <>
-                        <strong>Every week</strong>
-                        <ul className="dates">
-                          {item.dates.map((b) => (
-                            <li key={b.id}>
-                              {b.date}{" "}
-                              {b.cancelledBy ? CANCELLED : (
-                                <button type="button" className="small" onClick={() => cancelDate(b)}>Cancel this date</button>
-                              )}
-                            </li>
-                          ))}
-                        </ul>
-                      </>
-                    ) : (
-                      first.date
-                    )}
-                  </td>
-                  <td>{first.start}–{first.end}</td>
-                  <td>{first.roomName}</td>
-                  {showWho && <td>{first.userName} ({first.userEmail})</td>}
-                  <td>
-                    {item.dates.every((b) => b.cancelledBy) ? CANCELLED : item.seriesId ? (
-                      <button type="button" onClick={() => cancelAll(item)}>Cancel all dates</button>
-                    ) : (
-                      <button type="button" onClick={() => cancelDate(first)}>Cancel</button>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
+            {toItems(bookings).map((item) =>
+              item.seriesId ? (
+                <SeriesRow key={item.key} item={item} showWho={showWho} cancel={cancel} />
+              ) : (
+                <BookingRow key={item.key} b={item.dates[0]} showWho={showWho} cancel={cancel} />
+              ),
+            )}
           </tbody>
         </table>
       )}

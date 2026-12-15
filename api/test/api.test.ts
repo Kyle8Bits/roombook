@@ -201,3 +201,20 @@ describe("weekly series", () => {
     expect(await mine("admin")).toEqual([]);
   });
 });
+
+describe("dates", () => {
+  it("refuses a date that does not exist instead of booking another day", async () => {
+    for (const weeks of [undefined, 2]) {
+      const res = await repeat("member", 1, "10:00", "11:00", weeks, "2026-02-30");
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe("Choose a date.");
+    }
+    expect(await mine("member")).toEqual([]);
+  });
+
+  it("refuses a series that would run past the last date it can store", async () => {
+    const res = await repeat("member", 1, "10:00", "11:00", 2, "9999-12-27");
+    expect(res.statusCode).toBe(400);
+    expect(await mine("member")).toEqual([]);
+  });
+});

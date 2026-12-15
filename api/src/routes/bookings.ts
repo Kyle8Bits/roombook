@@ -17,16 +17,21 @@ function byDateAndStart(a: Listed, b: Listed): number {
   return a.date.localeCompare(b.date) || byStart(a, b);
 }
 
-/** "a", "a and b", "a, b and c". */
-function andList(items: string[]): string {
-  return items.length === 1 ? items[0] : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+const andList = new Intl.ListFormat("en-GB", { type: "conjunction" });
+
+/** How many weekly dates to book: 1 when `weeks` is left out, 2 to 8 for a repeat, null when it is anything else. */
+function weekCount(weeks: unknown): number | null {
+  if (weeks === undefined) return 1;
+  return typeof weeks === "number" && Number.isInteger(weeks) && weeks >= 2 && weeks <= 8 ? weeks : null;
 }
 
 export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
-  const sameDay = db.prepare(
-    "SELECT start_time AS start, end_time AS end FROM bookings WHERE room_id = ? AND date = ? AND cancelled_by_admin_at IS NULL",
-  );
+  const sameDay = db.prepare("SELECT start_time AS start, end_time AS end FROM live_bookings WHERE room_id = ? AND date = ?");
   const insert = db.prepare("INSERT INTO bookings (room_id, user_id, date, start_time, end_time, series_id) VALUES (?, ?, ?, ?, ?, ?)");
+  const setSeries = db.prepare("UPDATE bookings SET series_id = ? WHERE id = ?");
+  const byId = db.prepare(`${LIST} WHERE b.id = ?`);
+  const remove = db.prepare("DELETE FROM bookings WHERE id = ?");
+  const markCancelled = db.prepare("UPDATE bookings SET cancelled_by_admin_at = datetime('now') WHERE id = ?");
 
   app.post<{ Body: BookingBody }>("/api/bookings", async (req, reply) => {
     const user = requireUser(req, reply);
@@ -39,11 +44,11 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
     if (typeof start !== "string" || typeof end !== "string") return reply.code(400).send({ error: "Choose a start and an end time." });
     const problem = timeProblem({ start, end });
     if (problem) return reply.code(400).send({ error: problem });
-    const repeats = weeks !== undefined;
-    if (repeats && !(typeof weeks === "number" && Number.isInteger(weeks) && weeks >= 2 && weeks <= 8)) {
-      return reply.code(400).send({ error: "Repeat every week for 2 to 8 weeks." });
-    }
-    const dates = Array.from({ length: repeats ? (weeks as number) : 1 }, (_, i) => addWeeks(date, i));
+    const count = weekCount(weeks);
+    if (count === null) return reply.code(400).send({ error: "Repeat every week for 2 to 8 weeks." });
+    const repeats = count > 1;
+    const dates = Array.from({ length: count }, (_, i) => addWeeks(date, i));
+    if (!dates.every(isDate)) return reply.code(400).send({ error: "Choose a date." });
 
     // Checking every date and inserting in one transaction keeps a series all-or-nothing.
     const result = db.transaction(() => {
@@ -52,10 +57,12 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
         return clash ? [{ date: d, ...clash }] : [];
       });
       if (clashes.length) return { clashes, ids: [] };
-      const ids: number[] = [];
-      for (const d of dates) ids.push(Number(insert.run(roomId, user.id, d, start, end, ids[0] ?? null).lastInsertRowid));
-      if (repeats) db.prepare("UPDATE bookings SET series_id = ? WHERE id = ?").run(ids[0], ids[0]);
-      return { clashes: null, ids };
+      // A series is named after its first booking, so that one gets its own id once it has one.
+      const first = Number(insert.run(roomId, user.id, dates[0], start, end, null).lastInsertRowid);
+      const seriesId = repeats ? first : null;
+      if (seriesId) setSeries.run(seriesId, first);
+      const rest = dates.slice(1).map((d) => Number(insert.run(roomId, user.id, d, start, end, seriesId).lastInsertRowid));
+      return { clashes: null, ids: [first, ...rest] };
     })();
 
     if (result.clashes) {
@@ -65,11 +72,11 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
       }
       const taken = result.clashes.map((c) => `${c.date} (${c.start}–${c.end})`);
       return reply.code(409).send({
-        error: `Nothing was booked. The room is already booked on ${andList(taken)}.`,
+        error: `Nothing was booked. The room is already booked on ${andList.format(taken)}.`,
         clashes: result.clashes.map((c) => c.date),
       });
     }
-    const made = result.ids.map((id) => db.prepare(`${LIST} WHERE b.id = ?`).get(id));
+    const made = result.ids.map((id) => byId.get(id));
     return reply.code(201).send(repeats ? made : made[0]);
   });
 
@@ -94,8 +101,8 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
     if (!open.length) return { code: 409, error: "An admin has already cancelled this." };
     db.transaction(() => {
       for (const b of open) {
-        if (b.userId === user.id) db.prepare("DELETE FROM bookings WHERE id = ?").run(b.id);
-        else db.prepare("UPDATE bookings SET cancelled_by_admin_at = datetime('now') WHERE id = ?").run(b.id);
+        if (b.userId === user.id) remove.run(b.id);
+        else markCancelled.run(b.id);
       }
     })();
     return { code: 204 };

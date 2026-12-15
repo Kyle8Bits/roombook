@@ -1,6 +1,6 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { type Booking, type Room, api, today } from "../api";
+import { type Booking, type Room, api, today, weekday } from "../api";
 import { TimeSelect } from "../components/TimeSelect";
 
 export function RoomPage() {
@@ -30,13 +30,13 @@ export function RoomPage() {
     setNotice("");
     try {
       const name = room?.name ?? "the room";
-      if (weeks > 1) {
-        const made = await api<Booking[]>("POST", "/bookings", { roomId: id, date, start, end, weeks });
-        setNotice(`Booked ${name} every week from ${start} to ${end} on ${made.map((b) => b.date).join(", ")}.`);
-      } else {
-        await api("POST", "/bookings", { roomId: id, date, start, end });
-        setNotice(`Booked ${name} on ${date} from ${start} to ${end}.`);
-      }
+      // A repeat answers with every booking it made; leaving weeks out books the one date.
+      const made = await api<Booking | Booking[]>("POST", "/bookings", { roomId: id, date, start, end, weeks: weeks > 1 ? weeks : undefined });
+      setNotice(
+        Array.isArray(made)
+          ? `Booked ${name} every ${weekday(date)} from ${start} to ${end} on ${made.map((b) => b.date).join(", ")}.`
+          : `Booked ${name} on ${date} from ${start} to ${end}.`,
+      );
       loadDay();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not book the room.");

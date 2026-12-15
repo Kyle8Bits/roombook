@@ -4,3 +4,6 @@ ALTER TABLE bookings ADD COLUMN series_id INTEGER;
 ALTER TABLE bookings ADD COLUMN cancelled_by_admin_at TEXT;
 
 CREATE INDEX bookings_series ON bookings (series_id);
+
+-- The bookings that hold their room: every clash check and room-day list reads this, never bookings directly.
+CREATE VIEW live_bookings AS SELECT * FROM bookings WHERE cancelled_by_admin_at IS NULL;
