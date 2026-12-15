@@ -32,3 +32,4 @@ td button { margin-right: 8px; }
 .error { color: var(--error); }
 .ok { color: var(--ok); }
 .warn { color: var(--warn); }
+.check { flex-direction: row; align-items: center; gap: 6px; }
