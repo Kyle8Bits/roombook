@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app.js";
 import { hashPassword } from "../src/auth.js";
 import { openDb } from "../src/db.js";
@@ -211,6 +211,23 @@ describe("room hours and longest booking", () => {
     expect((await call("member", "GET", `/api/rooms/${TRAINING}/bookings?date=2030-03-04`)).json()[0]).not.toHaveProperty("doesNotFit");
 
     expect((await setTraining("admin", { opens: "8:00", closes: "20:00", maxMinutes: null })).json().notFitting).toBe(0);
+  });
+
+  it("counts a booking for today as upcoming only until it ends", async () => {
+    // Before the real date, so the sessions made at sign-in are still valid.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(2026, 2, 4, 15, 0));
+    try {
+      const ended = (await book("member", TRAINING, "8:00", "9:00", "2026-03-04")).json();
+      const later = (await book("member", TRAINING, "16:00", "17:30", "2026-03-04")).json();
+
+      expect((await setTraining("admin", { opens: "9:00", closes: "17:00", maxMinutes: 60 })).json().notFitting).toBe(1);
+      const all = (await call("admin", "GET", "/api/bookings")).json() as { id: number; doesNotFit: string | null }[];
+      expect(all.find((b) => b.id === ended.id)?.doesNotFit).toBeNull();
+      expect(all.find((b) => b.id === later.id)?.doesNotFit).toBe("hours");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
