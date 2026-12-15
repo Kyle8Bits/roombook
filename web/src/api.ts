@@ -11,7 +11,12 @@ export type Booking = {
   userId: number;
   userName: string;
   userEmail?: string;
+  seriesId?: number | null;
+  cancelledByAdmin?: boolean;
 };
+
+export const MIN_WEEKS = 2;
+export const MAX_WEEKS = 8;
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
