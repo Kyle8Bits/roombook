@@ -73,6 +73,15 @@ describe("bookings", () => {
     expect((await book("member2", 2, "13:00", "14:00")).statusCode).toBe(201);
   });
 
+  it("refuses a morning booking that overlaps one running past 10:00", async () => {
+    expect((await book("member", 1, "9:00", "10:30")).statusCode).toBe(201);
+    const clash = await book("member2", 1, "9:30", "11:00");
+    expect(clash.statusCode).toBe(409);
+    expect(clash.json().error).toContain("9:00 to 10:30");
+    expect((await book("member2", 1, "8:00", "12:00")).statusCode).toBe(409);
+    expect((await book("member2", 1, "10:30", "11:00")).statusCode).toBe(201);
+  });
+
   it("checks the times", async () => {
     expect((await book("member", 1, "15:00", "14:00")).statusCode).toBe(400);
     expect((await book("member", 1, "19:30", "20:30")).statusCode).toBe(400);
