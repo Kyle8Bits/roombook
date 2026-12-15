@@ -32,8 +32,12 @@ export function RoomPage() {
     setSending(true);
     try {
       const made = await api<Booking | { bookings: Booking[] }>("POST", "/bookings", { roomId: id, date, start, end, ...(weeks > 1 && { weeks }) });
-      const dates = "bookings" in made ? made.bookings.map((b) => b.date).join(", ") : date;
-      setNotice(`Booked ${room?.name ?? "the room"}${weeks > 1 ? " every week" : ""} from ${start} to ${end} on ${dates}.`);
+      const name = room?.name ?? "the room";
+      setNotice(
+        "bookings" in made
+          ? `Booked ${name} every week from ${start} to ${end} on ${made.bookings.map((b) => b.date).join(", ")}.`
+          : `Booked ${name} on ${date} from ${start} to ${end}.`,
+      );
       loadDay();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not book the room.");
