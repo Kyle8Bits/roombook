@@ -1,18 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { type Booking, type Room, api } from "../api";
+import { type Booking, api } from "../api";
 import { noLongerFit, shortLimit } from "../hours";
 
 /** A list of bookings with a Cancel button each; used by My bookings and All bookings (admin, which marks misfits). */
 export function BookingList({ path, admin, emptyText }: { path: string; admin: boolean; emptyText: string }) {
   const [bookings, setBookings] = useState<Booking[] | null>(null);
-  const [limits, setLimits] = useState(new Map<number, number | null>());
   const [error, setError] = useState("");
   const [params, setParams] = useSearchParams();
-
-  useEffect(() => {
-    if (admin) api<Room[]>("GET", "/rooms").then((rooms) => setLimits(new Map(rooms.map((r) => [r.id, r.maxMinutes])))).catch(() => {});
-  }, [admin]);
 
   const load = useCallback(() => {
     api<Booking[]>("GET", path).then(setBookings).catch((e) => setError(e.message));
@@ -32,8 +27,7 @@ export function BookingList({ path, admin, emptyText }: { path: string; admin: b
 
   function mark(b: Booking) {
     if (b.misfit === "hours") return "Outside opening hours";
-    const limit = b.roomId === undefined ? null : limits.get(b.roomId);
-    return limit ? `Longer than the ${shortLimit(limit)} limit` : "Longer than the room's limit";
+    return `Longer than the ${shortLimit(b.roomMaxMinutes!)} limit`;
   }
 
   const misfits = bookings?.filter((b) => b.misfit) ?? [];
