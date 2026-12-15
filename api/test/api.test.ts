@@ -172,6 +172,20 @@ describe("room hours and longest booking", () => {
     expect((await book("member", TRAINING, "15:00", "17:00", "2026-03-03")).statusCode).toBe(201);
   });
 
+  it("gives the room's own hours when a booking is also outside 8:00–20:00", async () => {
+    await setTraining();
+    const cases: [number, string, string, string][] = [
+      [1, "7:30", "9:00", "Board room is open 8:00–20:00."],
+      [1, "19:30", "20:30", "Board room is open 8:00–20:00."],
+      [TRAINING, "19:30", "20:30", "Training is open 9:00–17:00."],
+    ];
+    for (const [roomId, start, end, error] of cases) {
+      const res = await book("member", roomId, start, end);
+      expect(res.statusCode, `${start}–${end}`).toBe(400);
+      expect(res.json().error).toBe(error);
+    }
+  });
+
   it("refuses bookings longer than the limit, admins too", async () => {
     await setTraining();
     const res = await book("admin", TRAINING, "9:00", "11:30");
