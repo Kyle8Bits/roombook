@@ -5,13 +5,24 @@ import { useAuth } from "../auth";
 import { TIMES, TimeSelect } from "../components/TimeSelect";
 
 const FILTERS = ["q", "minCapacity", "floor", "date", "start", "end"] as const;
+const SLOT = ["date", "start", "end"] as const;
 type Filter = (typeof FILTERS)[number];
+
+/** An address value as the filter bar writes it, so the bar shows what is applied: "09:30" is "9:30", floor "02" is "2". */
+function asWritten(key: Filter, value: string): string {
+  const time = /^0?(\d{1,2}):(\d{2})$/.exec(value);
+  if ((key === "start" || key === "end") && time) return `${Number(time[1])}:${time[2]}`;
+  if ((key === "floor" || key === "minCapacity") && /^-?\d+$/.test(value)) return String(Number(value));
+  return value;
+}
 
 /** What a half-filled or backwards "free between" still needs, or "" when it is complete or unused. */
 function slotHint(date: string, start: string, end: string): string {
-  if (!date && !start && !end) return "";
-  if (!date || !start || !end) return "To see free rooms, pick a day, a start time and an end time.";
-  if (TIMES.indexOf(end) <= TIMES.indexOf(start)) return "The end time must be after the start time.";
+  const missing = [!date && "a day", !start && "a start time", !end && "an end time"].filter((m): m is string => !!m);
+  if (missing.length === 3) return "";
+  if (missing.length) return `To see free rooms, pick ${missing.length > 1 ? `${missing.slice(0, -1).join(", ")} and ${missing.at(-1)}` : missing[0]}.`;
+  // A time the list doesn't offer (an edited address) goes to the API, which says what is wrong with it.
+  if (TIMES.includes(start) && TIMES.includes(end) && TIMES.indexOf(end) <= TIMES.indexOf(start)) return "The end time must be after the start time.";
   return "";
 }
 
@@ -50,18 +61,21 @@ export function Rooms() {
   const [params, setParams] = useSearchParams();
   const [rooms, setRooms] = useState<Room[] | null>(null);
   const [floors, setFloors] = useState<number[]>([]);
+  const [listError, setListError] = useState("");
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
-  const [version, setVersion] = useState(0);
+  const [refreshKey, setRefreshKey] = useState(0);
   const isAdmin = user?.role === "admin";
-  const load = () => setVersion((v) => v + 1);
+  const refresh = () => setRefreshKey((k) => k + 1);
 
   // The filters live in the address, so a reload or a shared link shows the same rooms.
-  const filter = Object.fromEntries(FILTERS.map((k) => [k, params.get(k) ?? ""])) as Record<Filter, string>;
+  const filter = Object.fromEntries(FILTERS.map((k) => [k, asWritten(k, params.get(k) ?? "")])) as Record<Filter, string>;
   const filtering = FILTERS.some((k) => filter[k]);
   const hint = slotHint(filter.date, filter.start, filter.end);
-  const sent = new URLSearchParams(FILTERS.filter((k) => filter[k] && !(hint && ["date", "start", "end"].includes(k))).map((k) => [k, filter[k]]));
+  const sent = new URLSearchParams(FILTERS.filter((k) => filter[k]).map((k) => [k, filter[k]]));
+  if (hint) SLOT.forEach((k) => sent.delete(k));
   const query = sent.toString() ? `?${sent}` : "";
+  const slotApplied = !hint && SLOT.every((k) => filter[k]);
 
   function setFilter(key: Filter, value: string) {
     const next = new URLSearchParams(params);
@@ -79,30 +93,32 @@ export function Rooms() {
         .then((found) => {
           if (stale) return;
           setRooms(found);
-          setError("");
+          setListError("");
         })
         .catch((e) => {
-          if (!stale) setError(e.message);
+          if (!stale) setListError(e.message);
         });
     }, 250);
     return () => {
       stale = true;
       clearTimeout(timer);
     };
-  }, [query, version]);
+  }, [query, refreshKey]);
 
   useEffect(() => {
     api<Room[]>("GET", "/rooms")
       .then((all) => setFloors([...new Set(all.map((r) => r.floor))].sort((a, b) => a - b)))
-      .catch(() => setFloors([]));
-  }, [version]);
-  const floorChoices = filter.floor && !floors.includes(Number(filter.floor)) ? [...floors, Number(filter.floor)] : floors;
+      .catch((e) => setError(e.message));
+  }, [refreshKey]);
+  // A whole-number floor from the address that no room is on yet still shows as chosen.
+  const floorChoices = /^-?\d+$/.test(filter.floor) && !floors.includes(Number(filter.floor)) ? [...floors, Number(filter.floor)] : floors;
+  const noMatch = !listError && rooms?.length === 0;
 
   async function remove(room: Room) {
     if (!window.confirm(`Delete ${room.name} and all its bookings?`)) return;
     try {
       await api("DELETE", `/rooms/${room.id}`);
-      load();
+      refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not delete the room.");
     }
@@ -135,19 +151,21 @@ export function Rooms() {
           Free on
           <input type="date" value={filter.date} onChange={(e) => setFilter("date", e.target.value)} />
         </label>
-        <TimeSelect id="free-from" label="From" blank="–" value={filter.start} onChange={(v) => setFilter("start", v)} />
-        <TimeSelect id="free-to" label="To" blank="–" value={filter.end} onChange={(v) => setFilter("end", v)} />
-        {filtering && (rooms?.length || error) ? (
+        <TimeSelect id="free-from" label="From" blank="Pick a time" value={filter.start} onChange={(v) => setFilter("start", v)} />
+        <TimeSelect id="free-to" label="To" blank="Pick a time" value={filter.end} onChange={(v) => setFilter("end", v)} />
+        {filtering && !noMatch && (
           <button type="button" onClick={clearFilters}>
             Clear filters
           </button>
-        ) : null}
+        )}
       </form>
       {hint && <p className="muted" role="status">{hint}</p>}
       {error && <p role="alert" className="error">{error}</p>}
-      {!rooms ? (
+      {listError ? (
+        <p role="alert" className="error">{listError}</p>
+      ) : !rooms ? (
         <p className="muted">Loading rooms…</p>
-      ) : error ? null : !rooms.length ? (
+      ) : !rooms.length ? (
         <div className="empty">
           {filtering ? (
             <>
@@ -162,6 +180,11 @@ export function Rooms() {
         </div>
       ) : (
         <table>
+          {slotApplied && (
+            <caption>
+              Free on {filter.date} from {filter.start} to {filter.end}
+            </caption>
+          )}
           <thead>
             <tr>
               <th>Name</th>
@@ -181,7 +204,7 @@ export function Rooms() {
                       onSave={async (d) => {
                         await api("PUT", `/rooms/${room.id}`, toBody(d));
                         setEditing(null);
-                        load();
+                        refresh();
                       }}
                       onCancel={() => setEditing(null)}
                     />
@@ -207,7 +230,7 @@ export function Rooms() {
       {isAdmin && (
         <>
           <h2>Add a room</h2>
-          <RoomForm initial={EMPTY} submitLabel="Add room" onSave={async (d) => { await api("POST", "/rooms", toBody(d)); load(); }} />
+          <RoomForm initial={EMPTY} submitLabel="Add room" onSave={async (d) => { await api("POST", "/rooms", toBody(d)); refresh(); }} />
         </>
       )}
     </section>

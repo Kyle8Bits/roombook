@@ -32,3 +32,4 @@ td button { margin-right: 8px; }
 .ok { color: var(--ok); }
 .empty { background: #fff; border: 1px dashed var(--line); border-radius: 10px; padding: 24px; text-align: center; }
 .empty p { margin: 0 0 12px; }
+caption { text-align: left; padding: 8px 10px; font-weight: 600; }
