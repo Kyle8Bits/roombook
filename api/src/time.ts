@@ -30,6 +30,12 @@ export function overlaps(a: Range, b: Range): boolean {
   return a.start < b.end && b.start < a.end;
 }
 
+/** The date and the same weekday in each of the following weeks, `weeks` dates in all. */
+export function weeklyDates(date: string, weeks: number): string[] {
+  const first = Date.parse(`${date}T00:00:00Z`);
+  return Array.from({ length: weeks }, (_, i) => new Date(first + i * 7 * 86_400_000).toISOString().slice(0, 10));
+}
+
 export function byStart(a: Range, b: Range): number {
   return (toMinutes(a.start) ?? 0) - (toMinutes(b.start) ?? 0);
 }
