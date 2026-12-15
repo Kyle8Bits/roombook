@@ -30,3 +30,8 @@ td button { margin-right: 8px; }
 .muted { color: var(--muted); }
 .error { color: var(--error); }
 .ok { color: var(--ok); }
+fieldset { border: 0; padding: 0; }
+legend { font-weight: 600; padding: 0; }
+caption { text-align: left; padding: 6px 0; }
+.empty { align-items: flex-start; gap: 6px; }
+.empty p { margin: 0; }
