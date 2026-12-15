@@ -1,7 +1,64 @@
 import { type FormEvent, useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { type Room, api } from "../api";
 import { useAuth } from "../auth";
+import { TimeSelect } from "../components/TimeSelect";
+
+// The filters live in the address (same names as the API's query), so a reload or a shared link shows the same rooms.
+const FILTERS = ["name", "minCapacity", "floor", "date", "start", "end"] as const;
+type Filter = (typeof FILTERS)[number];
+
+/** The API query for the filters in the address; the free slot counts only once its date, start and end are all set. */
+function roomQuery(params: URLSearchParams): string {
+  const query = new URLSearchParams();
+  const slotComplete = params.get("date") && params.get("start") && params.get("end");
+  for (const key of FILTERS) {
+    const value = params.get(key)?.trim();
+    if (value && (slotComplete || !["date", "start", "end"].includes(key))) query.set(key, value);
+  }
+  const text = query.toString();
+  return text ? `?${text}` : "";
+}
+
+function RoomFilters({ params, floors, onChange }: { params: URLSearchParams; floors: number[]; onChange: (key: Filter, value: string) => void }) {
+  const value = (key: Filter) => params.get(key) ?? "";
+  const slotParts = [value("date"), value("start"), value("end")].filter(Boolean).length;
+  return (
+    <form role="search" aria-label="Find a room" onSubmit={(e) => e.preventDefault()}>
+      <div className="row">
+        <label>
+          Search by name
+          <input type="search" value={value("name")} onChange={(e) => onChange("name", e.target.value)} />
+        </label>
+        <label>
+          Minimum capacity
+          <input type="number" min={1} value={value("minCapacity")} onChange={(e) => onChange("minCapacity", e.target.value)} />
+        </label>
+        <label>
+          Floor
+          <select value={value("floor")} onChange={(e) => onChange("floor", e.target.value)}>
+            <option value="">Any floor</option>
+            {floors.map((f) => (
+              <option key={f} value={String(f)}>
+                Floor {f}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <fieldset className="row">
+        <legend>Free between</legend>
+        <label>
+          Date
+          <input type="date" value={value("date")} onChange={(e) => onChange("date", e.target.value)} />
+        </label>
+        <TimeSelect id="free-start" label="From" placeholder="—" value={value("start")} onChange={(v) => onChange("start", v)} />
+        <TimeSelect id="free-end" label="To" placeholder="—" value={value("end")} onChange={(v) => onChange("end", v)} />
+      </fieldset>
+      {slotParts > 0 && slotParts < 3 && <p className="muted">Choose a date, a start and an end time to see only the rooms that are free then.</p>}
+    </form>
+  );
+}
 
 type Draft = { name: string; floor: string; capacity: string };
 const EMPTY: Draft = { name: "", floor: "", capacity: "" };
@@ -37,13 +94,43 @@ export function Rooms() {
   const { user } = useAuth();
   const [rooms, setRooms] = useState<Room[] | null>(null);
   const [error, setError] = useState("");
+  const [allRooms, setAllRooms] = useState<Room[]>([]);
   const [editing, setEditing] = useState<number | null>(null);
+  const [params, setParams] = useSearchParams();
   const isAdmin = user?.role === "admin";
+  const query = roomQuery(params);
+  const floors = [...new Set(allRooms.map((r) => r.floor))].sort((a, b) => a - b);
 
+  // All rooms give the floor choices and the total; with filters set, a second call gets the matching ones.
   const load = useCallback(() => {
-    api<Room[]>("GET", "/rooms").then(setRooms).catch((e) => setError(e.message));
-  }, []);
+    let current = true;
+    const fail = (e: Error) => {
+      if (!current) return;
+      setRooms(null);
+      setError(e.message);
+    };
+    setError("");
+    api<Room[]>("GET", "/rooms")
+      .then((all) => {
+        if (!current) return;
+        setAllRooms(all);
+        if (!query) setRooms(all);
+      })
+      .catch(fail);
+    if (query) api<Room[]>("GET", `/rooms${query}`).then((r) => current && setRooms(r)).catch(fail);
+    return () => {
+      current = false;
+    };
+  }, [query]);
   useEffect(load, [load]);
+
+  function setFilter(key: Filter, value: string) {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    setParams(next, { replace: true });
+  }
+  const clearFilters = () => setParams(new URLSearchParams(), { replace: true });
 
   async function remove(room: Room) {
     if (!window.confirm(`Delete ${room.name} and all its bookings?`)) return;
@@ -58,11 +145,30 @@ export function Rooms() {
   return (
     <section>
       <h1>Rooms</h1>
-      {error && <p role="alert" className="error">{error}</p>}
-      {!rooms ? (
+      <RoomFilters params={params} floors={floors} onChange={setFilter} />
+      {error && (
+        <div className="row">
+          <p role="alert" className="error">{error}</p>
+          {query && <button type="button" onClick={clearFilters}>Clear filters</button>}
+        </div>
+      )}
+      {error ? null : !rooms ? (
         <p className="muted">Loading rooms…</p>
+      ) : rooms.length === 0 ? (
+        query ? (
+          <div className="card empty">
+            <p><strong>No rooms match these filters.</strong></p>
+            <p className="muted">Try a smaller capacity, another floor or another time, or start again.</p>
+            <button type="button" onClick={clearFilters}>Clear filters</button>
+          </div>
+        ) : (
+          <p className="muted">No rooms yet.{isAdmin && " Add the first one below."}</p>
+        )
       ) : (
-        <table>
+        <table aria-describedby="room-count">
+          <caption id="room-count" className="muted" aria-live="polite">
+            {query ? `${rooms.length} of ${allRooms.length} rooms match` : `${rooms.length} rooms`}
+          </caption>
           <thead>
             <tr>
               <th>Name</th>

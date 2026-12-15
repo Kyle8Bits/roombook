@@ -11,7 +11,7 @@ function Protected({ children, admin = false }: { children: ReactNode; admin?: b
   const { user, loading } = useAuth();
   const location = useLocation();
   if (loading) return <p className="muted">Loading…</p>;
-  if (!user) return <Navigate to="/signin" replace state={{ from: location.pathname }} />;
+  if (!user) return <Navigate to="/signin" replace state={{ from: location.pathname + location.search }} />;
   if (admin && user.role !== "admin") return <p role="alert">This page is for admins only.</p>;
   return <>{children}</>;
 }
