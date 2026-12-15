@@ -73,6 +73,23 @@ describe("bookings", () => {
     expect((await book("member2", 2, "13:00", "14:00")).statusCode).toBe(201);
   });
 
+  it("refuses a morning clash that crosses 10:00", async () => {
+    expect((await book("member", 1, "9:00", "11:00")).statusCode).toBe(201);
+    const clash = await book("member2", 1, "8:00", "9:30");
+    expect(clash.statusCode).toBe(409);
+    expect(clash.json().error).toContain("9:00 to 11:00");
+  });
+
+  it("refuses a clash whether the hour has a leading zero or not", async () => {
+    expect((await book("member", 1, "09:00", "10:30")).statusCode).toBe(201);
+    expect((await book("member2", 1, "9:30", "10:00")).statusCode).toBe(409);
+  });
+
+  it("accepts touching bookings either side of 10:00", async () => {
+    expect((await book("member", 1, "9:00", "10:00")).statusCode).toBe(201);
+    expect((await book("member2", 1, "10:00", "11:00")).statusCode).toBe(201);
+  });
+
   it("checks the times", async () => {
     expect((await book("member", 1, "15:00", "14:00")).statusCode).toBe(400);
     expect((await book("member", 1, "19:30", "20:30")).statusCode).toBe(400);
