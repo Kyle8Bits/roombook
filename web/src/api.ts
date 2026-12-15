@@ -11,6 +11,10 @@ export type Booking = {
   userId: number;
   userName: string;
   userEmail?: string;
+  /** Shared by the bookings of one weekly repeat; null for a single booking. */
+  seriesId?: number | null;
+  /** "admin" when an admin cancelled someone else's booking: the room is free, the owner still sees it. */
+  cancelledBy?: "admin" | null;
 };
 
 export class ApiError extends Error {

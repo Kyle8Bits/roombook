@@ -10,6 +10,7 @@ export function RoomPage() {
   const [bookings, setBookings] = useState<Booking[] | null>(null);
   const [start, setStart] = useState("10:00");
   const [end, setEnd] = useState("11:00");
+  const [weeks, setWeeks] = useState(1);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -28,8 +29,14 @@ export function RoomPage() {
     setError("");
     setNotice("");
     try {
-      await api("POST", "/bookings", { roomId: id, date, start, end });
-      setNotice(`Booked ${room?.name ?? "the room"} on ${date} from ${start} to ${end}.`);
+      const name = room?.name ?? "the room";
+      if (weeks > 1) {
+        const made = await api<Booking[]>("POST", "/bookings", { roomId: id, date, start, end, weeks });
+        setNotice(`Booked ${name} every week from ${start} to ${end} on ${made.map((b) => b.date).join(", ")}.`);
+      } else {
+        await api("POST", "/bookings", { roomId: id, date, start, end });
+        setNotice(`Booked ${name} on ${date} from ${start} to ${end}.`);
+      }
       loadDay();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not book the room.");
@@ -66,6 +73,15 @@ export function RoomPage() {
       <form className="row" onSubmit={submit}>
         <TimeSelect id="start" label="Start" value={start} onChange={setStart} />
         <TimeSelect id="end" label="End" value={end} onChange={setEnd} />
+        <label htmlFor="repeat">
+          Repeat
+          <select id="repeat" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>
+            <option value={1}>Does not repeat</option>
+            {[2, 3, 4, 5, 6, 7, 8].map((n) => (
+              <option key={n} value={n}>Every week for {n} weeks</option>
+            ))}
+          </select>
+        </label>
         <button type="submit">Book</button>
       </form>
       {error && <p role="alert" className="error">{error}</p>}
