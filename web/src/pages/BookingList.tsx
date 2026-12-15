@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { type Booking, type Room, api } from "../api";
 import { noLongerFit, shortLimit } from "../hours";
 
@@ -55,7 +55,9 @@ export function BookingList({ path, admin, emptyText }: { path: string; admin: b
       {!shown ? (
         <p className="muted">Loading bookings…</p>
       ) : shown.length === 0 ? (
-        <p className="muted">{emptyText}</p>
+        <p className="muted">
+          {emptyText} <Link to="/rooms">Book a room</Link>
+        </p>
       ) : (
         <table>
           <thead>
