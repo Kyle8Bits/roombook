@@ -1,32 +1,16 @@
-import type { FastifyInstance } from "fastify";
 import { beforeEach, describe, expect, it } from "vitest";
-import { buildApp } from "../src/app.js";
-import { hashPassword } from "../src/auth.js";
-import { openDb } from "../src/db.js";
+import { testApp } from "./helpers.js";
 
 // Seeded rooms: Board room (floor 3, 12), Focus 1 (2, 2), Focus 2 (2, 2), Training (1, 20).
-let app: FastifyInstance;
-const cookies: Record<string, string> = {};
-const PASSWORD = "test-password";
 const DATE = "2026-03-02";
-
+let t: Awaited<ReturnType<typeof testApp>>;
 beforeEach(async () => {
-  const db = openDb(":memory:");
-  const add = db.prepare("INSERT INTO users (email, name, role, password_hash) VALUES (?, ?, ?, ?)");
-  add.run("admin@test.local", "Ada Admin", "admin", hashPassword(PASSWORD));
-  add.run("member@test.local", "Mai Member", "member", hashPassword(PASSWORD));
-  app = buildApp(db, { secret: "test-secret" });
-  await app.ready();
-  for (const who of ["admin", "member"]) {
-    const res = await app.inject({ method: "POST", url: "/api/auth/login", payload: { email: `${who}@test.local`, password: PASSWORD } });
-    cookies[who] = String(res.headers["set-cookie"]).split(";")[0];
-  }
+  t = await testApp();
 });
 
-const find = (query: string, who = "member") => app.inject({ method: "GET", url: `/api/rooms?${query}`, headers: { cookie: cookies[who] } });
+const find = (query: string, who = "member") => t.call(who, "GET", `/api/rooms?${query}`);
 const names = async (query: string, who = "member") => (await find(query, who)).json().map((r: { name: string }) => r.name);
-const book = (roomId: number, start: string, end: string, date = DATE) =>
-  app.inject({ method: "POST", url: "/api/bookings", payload: { roomId, date, start, end }, headers: { cookie: cookies.member } });
+const book = (roomId: number, start: string, end: string, date = DATE) => t.book("member", roomId, start, end, date);
 
 describe("finding rooms", () => {
   it("searches by name, ignoring case", async () => {
@@ -77,24 +61,35 @@ describe("finding rooms", () => {
   });
 
   it("refuses bad filter values with a message", async () => {
-    for (const query of [
-      `date=${DATE}&start=10:00`,
-      "start=10:00&end=11:00",
-      `date=${DATE}&start=11:00&end=10:00`,
-      `date=${DATE}&start=7:00&end=9:00`,
-      `date=${DATE}&start=10:15&end=11:00`,
-      "date=2026-13-45&start=10:00&end=11:00",
-      "minCapacity=0",
-      "minCapacity=two",
-      "floor=1.5",
-    ]) {
+    const cases: [string, string][] = [
+      [`date=${DATE}&start=10:00`, "To find free rooms, also give an end time."],
+      ["start=10:00&end=11:00", "To find free rooms, also give a date."],
+      [`end=11:00`, "To find free rooms, also give a date and a start time."],
+      [`date=${DATE}&start=11:00&end=10:00`, "The end time must be after the start time."],
+      [`date=${DATE}&start=7:00&end=9:00`, "Bookings must be between 8:00 and 20:00."],
+      [`date=${DATE}&start=10:15&end=11:00`, "Times must be on the hour or half hour."],
+      ["date=2026-13-45&start=10:00&end=11:00", "Give the date as YYYY-MM-DD."],
+      ["date=2026-02-30&start=10:00&end=11:00", "Give the date as YYYY-MM-DD."],
+      ["minCapacity=0", "The minimum capacity must be a whole number of at least 1."],
+      ["minCapacity=two", "The minimum capacity must be a whole number of at least 1."],
+      ["floor=1.5", "The floor must be a whole number."],
+    ];
+    for (const [query, message] of cases) {
       const res = await find(query);
       expect(res.statusCode, query).toBe(400);
-      expect(res.json().error, query).toMatch(/\w/);
+      expect(res.json().error, query).toBe(message);
+    }
+  });
+
+  it("refuses a filter given twice instead of ignoring it", async () => {
+    for (const query of ["q=zzz&q=focus", "minCapacity=5&minCapacity=abc", "floor=2&floor=3", `date=${DATE}&start=10:00&end=11:00&start=12:00`]) {
+      const res = await find(query);
+      expect(res.statusCode, query).toBe(400);
+      expect(res.json().error, query).toBe("Give each filter once.");
     }
   });
 
   it("needs a signed-in user", async () => {
-    expect((await app.inject({ method: "GET", url: "/api/rooms?q=focus" })).statusCode).toBe(401);
+    expect((await t.call(null, "GET", "/api/rooms?q=focus")).statusCode).toBe(401);
   });
 });
