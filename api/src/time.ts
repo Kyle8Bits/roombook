@@ -27,9 +27,15 @@ export function timeProblem(r: Range): string | null {
 
 /** Two ranges on the same day overlap when each starts before the other ends; touching ranges don't. */
 export function overlaps(a: Range, b: Range): boolean {
-  return a.start < b.end && b.start < a.end;
+  const m = (t: string) => toMinutes(t) ?? 0;
+  return m(a.start) < m(b.end) && m(b.start) < m(a.end);
 }
 
 export function byStart(a: Range, b: Range): number {
   return (toMinutes(a.start) ?? 0) - (toMinutes(b.start) ?? 0);
+}
+
+/** The "YYYY-MM-DD" date that is `weeks` weeks after `date`. */
+export function addWeeks(date: string, weeks: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + weeks * 7 * 86_400_000).toISOString().slice(0, 10);
 }
