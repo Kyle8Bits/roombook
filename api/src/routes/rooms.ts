@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { CLOSE, type Hours, type Range, OPEN, byStart, doesNotFit, isDate, toMinutes, toTime, today } from "../time.js";
+import { CLOSE, type Hours, type Range, OPEN, byStart, doesNotFit, isDate, now, toMinutes, toTime } from "../time.js";
 
 type RoomBody = { name?: unknown; floor?: unknown; capacity?: unknown; opens?: unknown; closes?: unknown; maxMinutes?: unknown };
 type Params = { id: string };
@@ -90,8 +90,8 @@ export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
     const bookings = db
       .prepare("SELECT date, start_time AS start, end_time AS end FROM bookings WHERE room_id = ?")
       .all(id) as (Range & { date: string })[];
-    const day = today();
-    return { ...roomJson({ id, ...f }), notFitting: bookings.filter((b) => doesNotFit(b, f, day)).length };
+    const at = now();
+    return { ...roomJson({ id, ...f }), notFitting: bookings.filter((b) => doesNotFit(b, f, at)).length };
   });
 
   app.delete<{ Params: Params }>("/api/rooms/:id", async (req, reply) => {
