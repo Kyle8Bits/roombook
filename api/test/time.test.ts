@@ -17,3 +17,10 @@ describe("overlaps", () => {
     expect(overlaps({ start: "9:30", end: "10:00" }, { start: "8:00", end: "9:30" })).toBe(false);
   });
 });
+
+describe("overlaps with a time it can't read", () => {
+  it("counts it as a clash rather than letting the booking through", () => {
+    expect(overlaps({ start: "10:15", end: "11:15" }, { start: "10:30", end: "11:00" })).toBe(true);
+    expect(overlaps({ start: "9:00 ", end: "12:00" }, { start: "10:00", end: "11:00" })).toBe(true);
+  });
+});
