@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { type Room, api } from "../api";
 import { useAuth } from "../auth";
 import { TimeSelect } from "../components/TimeSelect";
-import { TIMES, fromMinutes, halfHours, noLongerFit, shortLimit, toMinutes } from "../hours";
+import { fromMinutes, halfHours, noLongerFit, shortLimit, toMinutes } from "../hours";
 
 type Draft = { name: string; floor: string; capacity: string; opens: string; closes: string; maxMinutes: string };
 const EMPTY: Draft = { name: "", floor: "", capacity: "", opens: "8:00", closes: "20:00", maxMinutes: "" };
@@ -33,7 +33,7 @@ function RoomForm({ initial, submitLabel, onSave, onCancel }: { initial: Draft; 
       <input aria-label="Room name" placeholder="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
       <input aria-label="Floor" placeholder="Floor" type="number" value={draft.floor} onChange={(e) => setDraft({ ...draft, floor: e.target.value })} />
       <input aria-label="Capacity" placeholder="Capacity" type="number" min={1} value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.value })} />
-      <TimeSelect id={`${id}-opens`} label="Opens" value={draft.opens} times={TIMES.slice(0, -1)} onChange={changeOpens} />
+      <TimeSelect id={`${id}-opens`} label="Opens" value={draft.opens} times={halfHours("8:00", "19:30")} onChange={changeOpens} />
       <TimeSelect id={`${id}-closes`} label="Closes" value={draft.closes} times={halfHours(fromMinutes(toMinutes(draft.opens) + 30), "20:00")} onChange={(closes) => setDraft({ ...draft, closes })} />
       <label htmlFor={`${id}-limit`}>
         Longest booking

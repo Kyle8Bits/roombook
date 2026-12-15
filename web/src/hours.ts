@@ -14,8 +14,6 @@ export function halfHours(from: string, to: string): string[] {
   return times;
 }
 
-export const TIMES = halfHours("8:00", "20:00");
-
 /** "30 min", "1 h", "1 h 30". */
 export const shortLimit = (minutes: number) =>
   minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h${minutes % 60 ? ` ${minutes % 60}` : ""}`;
