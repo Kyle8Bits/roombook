@@ -7,6 +7,11 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const OPEN = 8 * 60;
 export const CLOSE = 20 * 60;
 
+/** "H:MM" for minutes since midnight. */
+export function toTime(minutes: number): string {
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
 /** Minutes since midnight for "H:MM", or null when it isn't on the hour or half hour. */
 export function toMinutes(t: string): number | null {
   const m = TIME.exec(t);
@@ -36,29 +41,36 @@ export function formatLength(minutes: number): string {
   return [hours, mins].filter(Boolean).join(" ");
 }
 
-/** Why a room's hours are not acceptable, or null when they are. */
-export function hoursProblem(h: { opens: unknown; closes: unknown; maxMinutes: unknown }): string | null {
+/** The hours from a request as stored (times as "H:MM"), or a message saying what's wrong. */
+export function parseHours(h: { opens: unknown; closes: unknown; maxMinutes: unknown }): Hours | string {
   const opens = typeof h.opens === "string" ? toMinutes(h.opens) : null;
   const closes = typeof h.closes === "string" ? toMinutes(h.closes) : null;
   if (opens === null || closes === null) return "Opening and closing times must be on the hour or half hour.";
-  if (opens < OPEN || closes > CLOSE) return "Opening hours must be between 8:00 and 20:00.";
+  if (opens < OPEN || closes > CLOSE) return `Opening hours must be between ${toTime(OPEN)} and ${toTime(CLOSE)}.`;
   if (closes <= opens) return "The closing time must be after the opening time.";
   const max = h.maxMinutes;
-  if (max !== null && (!Number.isInteger(max) || (max as number) < 30 || (max as number) % 30 !== 0)) {
+  if (max !== null && (typeof max !== "number" || !Number.isInteger(max) || max < 30 || max % 30 !== 0)) {
     return "The longest booking must be a whole number of half hours, or no limit.";
   }
-  return null;
+  return { opens: toTime(opens), closes: toTime(closes), maxMinutes: max };
+}
+
+/** Minutes since midnight for a time read back from the database, which only holds valid times. */
+function stored(t: string): number {
+  const minutes = toMinutes(t);
+  if (minutes === null) throw new Error(`Not a valid stored time: ${t}`);
+  return minutes;
 }
 
 /** Whether a booking starts before the room opens or ends after it closes. */
 export function outsideHours(r: Range, h: Pick<Hours, "opens" | "closes">): boolean {
-  return toMinutes(r.start)! < toMinutes(h.opens)! || toMinutes(r.end)! > toMinutes(h.closes)!;
+  return stored(r.start) < stored(h.opens) || stored(r.end) > stored(h.closes);
 }
 
-/** Why a room can't take this booking (closed then, or too long), or null when it can. Times must already pass timeProblem. */
+/** Why a room can't take this booking (closed then, or too long), or null when it can. */
 export function roomProblem(r: Range, room: Hours & { name: string }): string | null {
   if (outsideHours(r, room)) return `${room.name} is open ${room.opens}–${room.closes}.`;
-  if (room.maxMinutes !== null && toMinutes(r.end)! - toMinutes(r.start)! > room.maxMinutes) {
+  if (room.maxMinutes !== null && stored(r.end) - stored(r.start) > room.maxMinutes) {
     return `${room.name} can be booked for at most ${formatLength(room.maxMinutes)}.`;
   }
   return null;

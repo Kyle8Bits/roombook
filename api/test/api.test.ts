@@ -137,6 +137,18 @@ describe("opening hours and longest booking", () => {
     expect((await call("admin", "GET", `/api/rooms/${TRAINING}`)).json()).toMatchObject({ opens: "8:00", closes: "20:00", maxMinutes: null });
   });
 
+  it("stores hours as H:MM whatever leading zeros they were sent with", async () => {
+    const saved = await setTraining("admin", { ...training, opens: "09:00", closes: "17:00" });
+    expect(saved.json()).toMatchObject({ opens: "9:00", closes: "17:00" });
+    expect((await book("member", TRAINING, "8:30", "10:00")).json().error).toBe("Training is open 9:00–17:00.");
+  });
+
+  it("refuses empty hours instead of keeping the old ones", async () => {
+    for (const change of [{ opens: null }, { closes: null }]) {
+      expect((await setTraining("admin", { ...training, ...change })).statusCode, JSON.stringify(change)).toBe(400);
+    }
+  });
+
   it("keeps today's rules for existing rooms: 8:00 to 20:00 and no limit", async () => {
     const rooms = (await call("member", "GET", "/api/rooms")).json();
     for (const room of rooms) expect(room).toMatchObject({ opens: "8:00", closes: "20:00", maxMinutes: null });

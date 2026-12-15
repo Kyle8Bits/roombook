@@ -16,15 +16,13 @@ function byDateAndStart(a: Listed, b: Listed): number {
 }
 
 export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
+  const getRoomHours = db.prepare("SELECT name, opens, closes, max_minutes AS maxMinutes FROM rooms WHERE id = ?");
+
   app.post<{ Body: BookingBody }>("/api/bookings", async (req, reply) => {
     const user = requireUser(req, reply);
     if (!user) return reply;
     const { roomId, date, start, end } = req.body ?? {};
-    const room = Number.isInteger(roomId)
-      ? (db.prepare("SELECT name, opens, closes, max_minutes AS maxMinutes FROM rooms WHERE id = ?").get(roomId) as
-          | (Hours & { name: string })
-          | undefined)
-      : undefined;
+    const room = Number.isInteger(roomId) ? (getRoomHours.get(roomId) as (Hours & { name: string }) | undefined) : undefined;
     if (!room) return reply.code(400).send({ error: "Choose a room." });
     if (!isDate(date)) return reply.code(400).send({ error: "Choose a date." });
     if (typeof start !== "string" || typeof end !== "string") return reply.code(400).send({ error: "Choose a start and an end time." });

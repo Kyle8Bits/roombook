@@ -2,17 +2,14 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { type Room, api } from "../api";
 import { useAuth } from "../auth";
-import { TimeSelect, formatLength } from "../components/TimeSelect";
+import { TimeSelect } from "../components/TimeSelect";
+import { TIMES, formatLength, hoursText } from "../time";
 
 /** `maxMinutes` is "" for no limit. */
 type Draft = { name: string; floor: string; capacity: string; opens: string; closes: string; maxMinutes: string };
-const EMPTY: Draft = { name: "", floor: "", capacity: "", opens: "8:00", closes: "20:00", maxMinutes: "" };
-const LENGTHS = Array.from({ length: 24 }, (_, i) => (i + 1) * 30);
-
-function hoursText(room: Room): string {
-  const open = `${room.opens}–${room.closes}`;
-  return room.maxMinutes === null ? open : `${open} · at most ${formatLength(room.maxMinutes)}`;
-}
+const EMPTY: Draft = { name: "", floor: "", capacity: "", opens: TIMES[0], closes: TIMES[TIMES.length - 1], maxMinutes: "" };
+/** Every half-hour length up to the whole day. */
+const LENGTHS = TIMES.slice(1).map((_, i) => (i + 1) * 30);
 
 function RoomForm({ id, initial, submitLabel, onSave, onCancel }: { id: string; initial: Draft; submitLabel: string; onSave: (d: Draft) => Promise<void>; onCancel?: () => void }) {
   const [draft, setDraft] = useState(initial);
@@ -29,9 +26,18 @@ function RoomForm({ id, initial, submitLabel, onSave, onCancel }: { id: string; 
   }
   return (
     <form className="row" onSubmit={submit}>
-      <input aria-label="Room name" placeholder="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-      <input aria-label="Floor" placeholder="Floor" type="number" value={draft.floor} onChange={(e) => setDraft({ ...draft, floor: e.target.value })} />
-      <input aria-label="Capacity" placeholder="Capacity" type="number" min={1} value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.value })} />
+      <label htmlFor={`${id}-name`}>
+        Room name
+        <input id={`${id}-name`} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+      </label>
+      <label htmlFor={`${id}-floor`}>
+        Floor
+        <input id={`${id}-floor`} type="number" value={draft.floor} onChange={(e) => setDraft({ ...draft, floor: e.target.value })} />
+      </label>
+      <label htmlFor={`${id}-capacity`}>
+        Capacity
+        <input id={`${id}-capacity`} type="number" min={1} value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.value })} />
+      </label>
       <TimeSelect id={`${id}-opens`} label="Opens" value={draft.opens} onChange={(opens) => setDraft({ ...draft, opens })} />
       <TimeSelect id={`${id}-closes`} label="Closes" value={draft.closes} onChange={(closes) => setDraft({ ...draft, closes })} />
       <label htmlFor={`${id}-max`}>
@@ -51,6 +57,15 @@ function RoomForm({ id, initial, submitLabel, onSave, onCancel }: { id: string; 
     </form>
   );
 }
+
+const toDraft = (room: Room): Draft => ({
+  name: room.name,
+  floor: String(room.floor),
+  capacity: String(room.capacity),
+  opens: room.opens,
+  closes: room.closes,
+  maxMinutes: room.maxMinutes === null ? "" : String(room.maxMinutes),
+});
 
 const toBody = (d: Draft) => ({
   name: d.name,
@@ -107,14 +122,7 @@ export function Rooms() {
                   <td colSpan={5}>
                     <RoomForm
                       id={`room-${room.id}`}
-                      initial={{
-                        name: room.name,
-                        floor: String(room.floor),
-                        capacity: String(room.capacity),
-                        opens: room.opens,
-                        closes: room.closes,
-                        maxMinutes: room.maxMinutes === null ? "" : String(room.maxMinutes),
-                      }}
+                      initial={toDraft(room)}
                       submitLabel="Save"
                       onSave={async (d) => {
                         await api("PUT", `/rooms/${room.id}`, toBody(d));

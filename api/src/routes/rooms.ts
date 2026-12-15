@@ -1,14 +1,14 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { type Hours, byStart, hoursProblem, isDate } from "../time.js";
+import { CLOSE, type Hours, OPEN, byStart, isDate, parseHours, toTime } from "../time.js";
 
 type RoomBody = { name?: unknown; floor?: unknown; capacity?: unknown; opens?: unknown; closes?: unknown; maxMinutes?: unknown };
 type Params = { id: string };
 type RoomFields = Hours & { name: string; floor: number; capacity: number };
 
 const ROOM = "SELECT id, name, floor, capacity, opens, closes, max_minutes AS maxMinutes FROM rooms";
-const NEW_ROOM: Hours = { opens: "8:00", closes: "20:00", maxMinutes: null };
+const NEW_ROOM: Hours = { opens: toTime(OPEN), closes: toTime(CLOSE), maxMinutes: null };
 
 /** The room fields from a request body, or a message saying what's wrong. Hours left out keep `current`. */
 function roomFields(body: RoomBody | undefined, current: Hours): RoomFields | string {
@@ -17,14 +17,13 @@ function roomFields(body: RoomBody | undefined, current: Hours): RoomFields | st
   if (!name || name.length > 60) return "A room needs a name of at most 60 characters.";
   if (!Number.isInteger(floor)) return "The floor must be a whole number.";
   if (!Number.isInteger(capacity) || (capacity as number) < 1) return "The capacity must be a whole number of at least 1.";
-  const hours = {
-    opens: body?.opens ?? current.opens,
-    closes: body?.closes ?? current.closes,
+  const hours = parseHours({
+    opens: body?.opens === undefined ? current.opens : body.opens,
+    closes: body?.closes === undefined ? current.closes : body.closes,
     maxMinutes: body?.maxMinutes === undefined ? current.maxMinutes : body.maxMinutes,
-  };
-  const problem = hoursProblem(hours);
-  if (problem) return problem;
-  return { name, floor: floor as number, capacity: capacity as number, ...(hours as Hours) };
+  });
+  if (typeof hours === "string") return hours;
+  return { name, floor: floor as number, capacity: capacity as number, ...hours };
 }
 
 export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
