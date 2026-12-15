@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app.js";
 import { hashPassword } from "../src/auth.js";
-import { openDb } from "../src/db.js";
+import { SCHEMA_MIGRATIONS, openDb } from "../src/db.js";
 
 let app: FastifyInstance;
 const cookies: Record<string, string> = {};
@@ -252,7 +252,7 @@ describe("migration 002", () => {
     const path = join(dir, "old.db");
     const old = new Database(path);
     old.exec(readFileSync(new URL("../migrations/001-init.sql", import.meta.url), "utf8"));
-    old.exec("CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL DEFAULT (datetime('now')))");
+    old.exec(SCHEMA_MIGRATIONS);
     old.exec("INSERT INTO schema_migrations (name) VALUES ('001-init.sql')");
     old.exec("INSERT INTO users (email, name, role, password_hash) VALUES ('m@test.local', 'M', 'member', 'x')");
     old.exec(`INSERT INTO bookings (room_id, user_id, date, start_time, end_time) VALUES
