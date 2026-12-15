@@ -11,6 +11,10 @@ export type Booking = {
   userId: number;
   userName: string;
   userEmail?: string;
+  /** Shared by the bookings of one weekly repeat; null for a single booking. */
+  seriesId?: number | null;
+  /** "admin" when an admin cancelled someone else's booking: the room is free, the owner still sees it. */
+  cancelledBy?: "admin" | null;
 };
 
 export class ApiError extends Error {
@@ -36,4 +40,9 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
 export function today(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** "Tuesday" for "2026-12-22". */
+export function weekday(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
 }

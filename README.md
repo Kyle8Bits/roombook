@@ -30,5 +30,8 @@ npm run build       # web production build
 
 - Bookings are between 8:00 and 20:00, in half-hour steps, and must end after they start.
 - A room can't be booked twice at the same time. Touching bookings are fine: 10:00–11:00 and 11:00–12:00.
-- Members cancel only their own bookings; admins can cancel any. Only admins add, edit or delete rooms.
+- A booking can repeat every week for 2 to 8 weeks. If any of those weeks clashes, nothing is booked and the answer names every clashing date.
+- A weekly repeat shows as one item; its owner or an admin can cancel one date or all of them.
+- Members cancel only their own bookings; admins can cancel any. Cancelling your own booking removes it; when an admin cancels someone else's, the room is free again and the booking stays in its owner's list marked "Cancelled by an admin".
+- Only admins add, edit or delete rooms.
 - The API enforces every rule; the web app only offers what the API accepts.
