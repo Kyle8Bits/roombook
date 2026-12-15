@@ -16,14 +16,15 @@ function roomFields(body: RoomBody | undefined): { name: string; floor: number; 
   return { name, floor: floor as number, capacity: capacity as number };
 }
 
-type Search = Partial<Record<"name" | "minCapacity" | "floor" | "date" | "start" | "end", string | string[]>>;
+const FILTERS = ["name", "minCapacity", "floor", "date", "start", "end"] as const;
+type Search = Partial<Record<(typeof FILTERS)[number], string | string[]>>;
 type Room = { id: number; name: string; floor: number; capacity: number };
 
 const WHOLE = /^-?\d+$/;
 
 /** The rooms that match every filter given, or a message saying which filter can't be used. */
 function findRooms(db: Db, query: Search): Room[] | string {
-  if (Object.values(query).some(Array.isArray)) return "Give each filter once.";
+  if (FILTERS.some((k) => Array.isArray(query[k]))) return "Give each filter once.";
   const q = query as Partial<Record<keyof Search, string>>;
   if (q.minCapacity && !(WHOLE.test(q.minCapacity) && Number(q.minCapacity) >= 1)) return "The number of people must be a whole number of at least 1.";
   if (q.floor && !WHOLE.test(q.floor)) return "The floor must be a whole number.";

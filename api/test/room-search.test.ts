@@ -106,3 +106,9 @@ describe("booking clashes before 10:00 (review round)", () => {
     expect((await book(1, "9:30", "10:00")).statusCode).toBe(201);
   });
 });
+
+describe("finding a room: other parameters (second review round)", () => {
+  it("ignores a repeated parameter that isn't a filter", async () => {
+    expect(await names("member", "name=focus&ref=a&ref=b")).toEqual(["Focus 1", "Focus 2"]);
+  });
+});
