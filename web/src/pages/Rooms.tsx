@@ -2,11 +2,19 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { type Room, api } from "../api";
 import { useAuth } from "../auth";
+import { TimeSelect, formatLength } from "../components/TimeSelect";
 
-type Draft = { name: string; floor: string; capacity: string };
-const EMPTY: Draft = { name: "", floor: "", capacity: "" };
+/** `maxMinutes` is "" for no limit. */
+type Draft = { name: string; floor: string; capacity: string; opens: string; closes: string; maxMinutes: string };
+const EMPTY: Draft = { name: "", floor: "", capacity: "", opens: "8:00", closes: "20:00", maxMinutes: "" };
+const LENGTHS = Array.from({ length: 24 }, (_, i) => (i + 1) * 30);
 
-function RoomForm({ initial, submitLabel, onSave, onCancel }: { initial: Draft; submitLabel: string; onSave: (d: Draft) => Promise<void>; onCancel?: () => void }) {
+function hoursText(room: Room): string {
+  const open = `${room.opens}–${room.closes}`;
+  return room.maxMinutes === null ? open : `${open} · at most ${formatLength(room.maxMinutes)}`;
+}
+
+function RoomForm({ id, initial, submitLabel, onSave, onCancel }: { id: string; initial: Draft; submitLabel: string; onSave: (d: Draft) => Promise<void>; onCancel?: () => void }) {
   const [draft, setDraft] = useState(initial);
   const [error, setError] = useState("");
   async function submit(e: FormEvent) {
@@ -24,6 +32,19 @@ function RoomForm({ initial, submitLabel, onSave, onCancel }: { initial: Draft; 
       <input aria-label="Room name" placeholder="Name" value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
       <input aria-label="Floor" placeholder="Floor" type="number" value={draft.floor} onChange={(e) => setDraft({ ...draft, floor: e.target.value })} />
       <input aria-label="Capacity" placeholder="Capacity" type="number" min={1} value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.value })} />
+      <TimeSelect id={`${id}-opens`} label="Opens" value={draft.opens} onChange={(opens) => setDraft({ ...draft, opens })} />
+      <TimeSelect id={`${id}-closes`} label="Closes" value={draft.closes} onChange={(closes) => setDraft({ ...draft, closes })} />
+      <label htmlFor={`${id}-max`}>
+        Longest booking
+        <select id={`${id}-max`} value={draft.maxMinutes} onChange={(e) => setDraft({ ...draft, maxMinutes: e.target.value })}>
+          <option value="">No limit</option>
+          {LENGTHS.map((m) => (
+            <option key={m} value={m}>
+              {formatLength(m)}
+            </option>
+          ))}
+        </select>
+      </label>
       <button type="submit">{submitLabel}</button>
       {onCancel && <button type="button" onClick={onCancel}>Cancel</button>}
       {error && <p role="alert" className="error">{error}</p>}
@@ -31,7 +52,14 @@ function RoomForm({ initial, submitLabel, onSave, onCancel }: { initial: Draft; 
   );
 }
 
-const toBody = (d: Draft) => ({ name: d.name, floor: Number(d.floor), capacity: Number(d.capacity) });
+const toBody = (d: Draft) => ({
+  name: d.name,
+  floor: Number(d.floor),
+  capacity: Number(d.capacity),
+  opens: d.opens,
+  closes: d.closes,
+  maxMinutes: d.maxMinutes === "" ? null : Number(d.maxMinutes),
+});
 
 export function Rooms() {
   const { user } = useAuth();
@@ -68,6 +96,7 @@ export function Rooms() {
               <th>Name</th>
               <th>Floor</th>
               <th>Capacity</th>
+              <th>Open</th>
               {isAdmin && <th>Actions</th>}
             </tr>
           </thead>
@@ -75,9 +104,17 @@ export function Rooms() {
             {rooms.map((room) =>
               editing === room.id ? (
                 <tr key={room.id}>
-                  <td colSpan={4}>
+                  <td colSpan={5}>
                     <RoomForm
-                      initial={{ name: room.name, floor: String(room.floor), capacity: String(room.capacity) }}
+                      id={`room-${room.id}`}
+                      initial={{
+                        name: room.name,
+                        floor: String(room.floor),
+                        capacity: String(room.capacity),
+                        opens: room.opens,
+                        closes: room.closes,
+                        maxMinutes: room.maxMinutes === null ? "" : String(room.maxMinutes),
+                      }}
                       submitLabel="Save"
                       onSave={async (d) => {
                         await api("PUT", `/rooms/${room.id}`, toBody(d));
@@ -93,6 +130,7 @@ export function Rooms() {
                   <td><Link to={`/rooms/${room.id}`}>{room.name}</Link></td>
                   <td>{room.floor}</td>
                   <td>{room.capacity}</td>
+                  <td>{hoursText(room)}</td>
                   {isAdmin && (
                     <td>
                       <button type="button" onClick={() => setEditing(room.id)}>Edit</button>
@@ -108,7 +146,7 @@ export function Rooms() {
       {isAdmin && (
         <>
           <h2>Add a room</h2>
-          <RoomForm initial={EMPTY} submitLabel="Add room" onSave={async (d) => { await api("POST", "/rooms", toBody(d)); load(); }} />
+          <RoomForm id="new-room" initial={EMPTY} submitLabel="Add room" onSave={async (d) => { await api("POST", "/rooms", toBody(d)); load(); }} />
         </>
       )}
     </section>

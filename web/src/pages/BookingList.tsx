@@ -10,6 +10,7 @@ export function BookingList({ path, showWho, emptyText }: { path: string; showWh
     api<Booking[]>("GET", path).then(setBookings).catch((e) => setError(e.message));
   }, [path]);
   useEffect(load, [load]);
+  const outside = bookings?.filter((b) => b.outsideHours).length ?? 0;
 
   async function cancel(b: Booking) {
     if (!window.confirm(`Cancel ${b.roomName} on ${b.date}, ${b.start}–${b.end}?`)) return;
@@ -30,30 +31,41 @@ export function BookingList({ path, showWho, emptyText }: { path: string; showWh
       ) : bookings.length === 0 ? (
         <p className="muted">{emptyText}</p>
       ) : (
-        <table>
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Time</th>
-              <th>Room</th>
-              {showWho && <th>Booked by</th>}
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {bookings.map((b) => (
-              <tr key={b.id}>
-                <td>{b.date}</td>
-                <td>{b.start}–{b.end}</td>
-                <td>{b.roomName}</td>
-                {showWho && <td>{b.userName} ({b.userEmail})</td>}
-                <td>
-                  <button type="button" onClick={() => cancel(b)}>Cancel</button>
-                </td>
+        <>
+          {outside > 0 && (
+            <p role="status">
+              {outside === 1 ? "1 booking is" : `${outside} bookings are`} outside opening hours. They were made before the room's
+              hours changed: cancel them or tell the people who booked.
+            </p>
+          )}
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Time</th>
+                <th>Room</th>
+                {showWho && <th>Booked by</th>}
+                <th />
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {bookings.map((b) => (
+                <tr key={b.id}>
+                  <td>{b.date}</td>
+                  <td>
+                    {b.start}–{b.end}
+                    {b.outsideHours && <span className="flag">Outside opening hours</span>}
+                  </td>
+                  <td>{b.roomName}</td>
+                  {showWho && <td>{b.userName} ({b.userEmail})</td>}
+                  <td>
+                    <button type="button" onClick={() => cancel(b)}>Cancel</button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
     </>
   );
