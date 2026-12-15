@@ -6,6 +6,7 @@
   --accent: #1f5fbf;
   --error: #b3261e;
   --ok: #1b6b3a;
+  --warn: #8a4b00;
   font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
   color: var(--fg);
   background: var(--bg);
@@ -30,3 +31,4 @@ td button { margin-right: 8px; }
 .muted { color: var(--muted); }
 .error { color: var(--error); }
 .ok { color: var(--ok); }
+.warn { color: var(--warn); }
