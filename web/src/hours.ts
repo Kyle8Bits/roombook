@@ -27,6 +27,9 @@ export function longLimit(minutes: number): string {
   return [hours, mins].filter(Boolean).join(" ");
 }
 
+/** The closing times a room that opens at `opens` can have: from half an hour later to 20:00. */
+export const closeTimes = (opens: string) => halfHours(fromMinutes(toMinutes(opens) + 30), "20:00");
+
 export const startTimes = (room: Room) => halfHours(room.opens, fromMinutes(toMinutes(room.closes) - 30));
 
 export function endTimes(room: Room, start: string): string[] {
