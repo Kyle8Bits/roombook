@@ -17,6 +17,11 @@ function clock(t: unknown): number | null {
   return m !== null && m >= OPEN && m <= CLOSE ? m : null;
 }
 
+/** A longest booking from 30 minutes to 12 hours in half-hour steps. */
+function isLimit(m: unknown): m is number {
+  return typeof m === "number" && Number.isInteger(m) && m % 30 === 0 && m >= 30 && m <= 720;
+}
+
 /** The room's rules from a request body, falling back to `current` for fields it leaves out, or what's wrong. */
 function hoursFields(body: RoomBody, current: Hours): Hours | string {
   const opens = body.opens === undefined ? current.opens : clock(body.opens);
@@ -24,9 +29,7 @@ function hoursFields(body: RoomBody, current: Hours): Hours | string {
   const maxMinutes = body.maxMinutes === undefined ? current.maxMinutes : body.maxMinutes;
   if (opens === null || closes === null) return "Opening and closing must be on the hour or half hour, from 8:00 to 20:00.";
   if (closes <= opens) return "Closing must be after opening.";
-  if (maxMinutes !== null && !(typeof maxMinutes === "number" && Number.isInteger(maxMinutes) && maxMinutes % 30 === 0 && maxMinutes >= 30 && maxMinutes <= 720)) {
-    return "The longest booking must be from 30 minutes to 12 hours in half-hour steps.";
-  }
+  if (maxMinutes !== null && !isLimit(maxMinutes)) return "The longest booking must be from 30 minutes to 12 hours in half-hour steps.";
   return { opens, closes, maxMinutes };
 }
 
