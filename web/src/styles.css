@@ -30,3 +30,5 @@ td button { margin-right: 8px; }
 .muted { color: var(--muted); }
 .error { color: var(--error); }
 .ok { color: var(--ok); }
+.dates { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.cancelled { color: var(--error); font-weight: 600; }

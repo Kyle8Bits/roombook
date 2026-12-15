@@ -11,8 +11,11 @@ export function toMinutes(t: string): number | null {
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
 
+/** A real calendar day as YYYY-MM-DD: "2026-02-30" is refused rather than read as 2 March. */
 export function isDate(d: unknown): d is string {
-  return typeof d === "string" && DATE.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`));
+  if (typeof d !== "string" || !DATE.test(d)) return false;
+  const t = Date.parse(`${d}T00:00:00Z`);
+  return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === d;
 }
 
 /** Why a booking's times are not acceptable, or null when they are. */
@@ -25,9 +28,17 @@ export function timeProblem(r: Range): string | null {
   return null;
 }
 
-/** Two ranges on the same day overlap when each starts before the other ends; touching ranges don't. */
+/** Two ranges on the same day overlap when each starts before the other ends; touching ranges don't.
+ *  Compared in minutes: as text, "9:30" would sort after "10:00". */
 export function overlaps(a: Range, b: Range): boolean {
-  return a.start < b.end && b.start < a.end;
+  const [as, ae, bs, be] = [a.start, a.end, b.start, b.end].map((t) => toMinutes(t) ?? NaN);
+  return as < be && bs < ae;
+}
+
+/** The date and the same weekday in each of the following weeks, `weeks` dates in all. */
+export function weeklyDates(date: string, weeks: number): string[] {
+  const first = Date.parse(`${date}T00:00:00Z`);
+  return Array.from({ length: weeks }, (_, i) => new Date(first + i * 7 * 86_400_000).toISOString().slice(0, 10));
 }
 
 export function byStart(a: Range, b: Range): number {
