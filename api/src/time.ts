@@ -46,7 +46,6 @@ export function timeProblem(r: Range): string | null {
   const s = toMinutes(r.start);
   const e = toMinutes(r.end);
   if (s === null || e === null) return "Times must be on the hour or half hour.";
-  if (s < OPEN || e > CLOSE) return "Bookings must be between 8:00 and 20:00.";
   if (e <= s) return "The end time must be after the start time.";
   return null;
 }
