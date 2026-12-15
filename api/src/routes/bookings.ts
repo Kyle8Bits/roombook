@@ -1,15 +1,18 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { type Range, breaksRule, byStart, duration, isDate, misfit, now, overlaps, timeProblem, toTime } from "../time.js";
+import { type Hours, type Range, breaksRule, byStart, duration, isDate, misfit, now, overlaps, timeProblem, toTime } from "../time.js";
 import { ROOM, type RoomRow } from "./rooms.js";
 
 type BookingBody = { roomId?: unknown; date?: unknown; start?: unknown; end?: unknown };
-type Listed = Range & { date: string; roomId: number };
+type Listed = Range & { date: string };
 
-const LIST = `SELECT b.id, b.room_id AS roomId, r.name AS roomName, b.date, b.start_time AS start, b.end_time AS end,
-                     b.user_id AS userId, u.name AS userName, u.email AS userEmail
-              FROM bookings b JOIN rooms r ON r.id = b.room_id JOIN users u ON u.id = b.user_id`;
+const COLUMNS = `b.id, b.room_id AS roomId, r.name AS roomName, b.date, b.start_time AS start, b.end_time AS end,
+                 b.user_id AS userId, u.name AS userName, u.email AS userEmail`;
+const FROM = "FROM bookings b JOIN rooms r ON r.id = b.room_id JOIN users u ON u.id = b.user_id";
+const LIST = `SELECT ${COLUMNS} ${FROM}`;
+/** LIST with the booked room's rules, for All bookings. */
+const LIST_WITH_RULES = `SELECT ${COLUMNS}, r.opens, r.closes, r.max_minutes AS maxMinutes ${FROM}`;
 
 function byDateAndStart(a: Listed, b: Listed): number {
   return a.date.localeCompare(b.date) || byStart(a, b);
@@ -50,11 +53,14 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
 
   app.get("/api/bookings", async (req, reply) => {
     if (!requireAdmin(req, reply)) return reply;
-    const rooms = new Map((db.prepare(ROOM).all() as RoomRow[]).map((r) => [r.id, r]));
     const at = now();
-    return (db.prepare(LIST).all() as Listed[])
+    return (db.prepare(LIST_WITH_RULES).all() as (Listed & Hours)[])
       .sort(byDateAndStart)
-      .map((b) => ({ ...b, misfit: misfit(b, rooms.get(b.roomId)!, at) }));
+      .map(({ opens, closes, maxMinutes, ...b }) => ({
+        ...b,
+        misfit: misfit(b, { opens, closes, maxMinutes }, at),
+        roomMaxMinutes: maxMinutes,
+      }));
   });
 
   app.delete<{ Params: { id: string } }>("/api/bookings/:id", async (req, reply) => {

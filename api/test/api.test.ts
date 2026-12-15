@@ -213,11 +213,12 @@ describe("room hours and longest booking", () => {
     expect(all).toHaveLength(6);
     const listed = (id: number) => all.find((b) => b.id === id);
     expect(listed(early.id)).toMatchObject({ start: "8:00", end: "9:00", misfit: "hours" });
-    expect(listed(long.id)).toMatchObject({ start: "10:00", end: "13:00", misfit: "limit" });
+    expect(listed(long.id)).toMatchObject({ start: "10:00", end: "13:00", misfit: "limit", roomMaxMinutes: 120 });
     expect(listed(fine.id)?.misfit).toBeNull();
     expect(listed(both.id)?.misfit).toBe("hours");
     expect(listed(past.id)).toMatchObject({ start: "8:00", end: "12:00", misfit: null });
-    expect(listed(elsewhere.id)?.misfit).toBeNull();
+    expect(listed(elsewhere.id)).toMatchObject({ misfit: null, roomMaxMinutes: null });
+    for (const b of all) for (const field of ["opens", "closes", "maxMinutes"]) expect(b).not.toHaveProperty(field);
 
     const mine = (await call("member", "GET", "/api/bookings/mine")).json();
     expect(mine).toHaveLength(6);
