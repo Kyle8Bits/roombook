@@ -102,3 +102,76 @@ describe("bookings", () => {
     expect((await call("admin", "GET", "/api/bookings")).json()).toHaveLength(1);
   });
 });
+
+describe("opening hours and longest booking", () => {
+  const TRAINING = 4;
+  const training = { name: "Training", floor: 1, capacity: 20, opens: "9:00", closes: "17:00", maxMinutes: 120 };
+  const setTraining = (who = "admin", body: object = training) => call(who, "PUT", `/api/rooms/${TRAINING}`, body);
+
+  it("lets admins set a room's hours and longest booking, and members can read them", async () => {
+    expect((await setTraining("member")).statusCode).toBe(403);
+    const saved = await setTraining();
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({ opens: "9:00", closes: "17:00", maxMinutes: 120 });
+    expect((await call("member", "GET", `/api/rooms/${TRAINING}`)).json()).toMatchObject({ opens: "9:00", closes: "17:00", maxMinutes: 120 });
+    const noLimit = await setTraining("admin", { ...training, maxMinutes: null });
+    expect(noLimit.json()).toMatchObject({ opens: "9:00", closes: "17:00", maxMinutes: null });
+  });
+
+  it("refuses settings that make no sense", async () => {
+    const bad = [
+      { opens: "9:15" },
+      { opens: "7:30" },
+      { closes: "20:30" },
+      { opens: "17:00", closes: "17:00" },
+      { opens: "17:00", closes: "9:00" },
+      { maxMinutes: 45 },
+      { maxMinutes: 0 },
+      { maxMinutes: "2h" },
+    ];
+    for (const change of bad) {
+      const res = await setTraining("admin", { ...training, ...change });
+      expect(res.statusCode, JSON.stringify(change)).toBe(400);
+      expect(res.json().error).toBeTruthy();
+    }
+    expect((await call("admin", "GET", `/api/rooms/${TRAINING}`)).json()).toMatchObject({ opens: "8:00", closes: "20:00", maxMinutes: null });
+  });
+
+  it("keeps today's rules for existing rooms: 8:00 to 20:00 and no limit", async () => {
+    const rooms = (await call("member", "GET", "/api/rooms")).json();
+    for (const room of rooms) expect(room).toMatchObject({ opens: "8:00", closes: "20:00", maxMinutes: null });
+    expect((await book("member", 1, "8:00", "20:00")).statusCode).toBe(201);
+  });
+
+  it("refuses bookings outside the room's opening hours", async () => {
+    await setTraining();
+    const early = await book("member", TRAINING, "8:30", "10:00");
+    expect(early.statusCode).toBe(400);
+    expect(early.json().error).toBe("Training is open 9:00–17:00.");
+    expect((await book("member", TRAINING, "16:30", "17:30")).statusCode).toBe(400);
+    expect((await book("member", TRAINING, "9:00", "10:00")).statusCode).toBe(201);
+    expect((await book("member", TRAINING, "16:00", "17:00")).statusCode).toBe(201);
+  });
+
+  it("refuses bookings longer than the room's limit and accepts exactly the limit", async () => {
+    await setTraining();
+    const long = await book("member", TRAINING, "10:00", "12:30");
+    expect(long.statusCode).toBe(400);
+    expect(long.json().error).toBe("Training can be booked for at most 2 hours.");
+    expect((await book("member", TRAINING, "10:00", "12:00")).statusCode).toBe(201);
+  });
+
+  it("keeps bookings made before the hours changed, and marks the ones now outside them for admins", async () => {
+    const early = (await book("member", TRAINING, "8:00", "9:30")).json();
+    const late = (await book("member", TRAINING, "16:00", "18:00")).json();
+    const inside = (await book("member", TRAINING, "12:00", "13:00")).json();
+    const otherRoom = (await book("member2", 1, "8:00", "9:00")).json();
+    expect((await setTraining()).statusCode).toBe(200);
+
+    const all = (await call("admin", "GET", "/api/bookings")).json() as { id: number; outsideHours: boolean }[];
+    expect(all.map((b) => b.id).sort()).toEqual([early.id, late.id, inside.id, otherRoom.id].sort());
+    const flag = Object.fromEntries(all.map((b) => [b.id, b.outsideHours]));
+    expect(flag).toEqual({ [early.id]: true, [late.id]: true, [inside.id]: false, [otherRoom.id]: false });
+    expect((await call("member", "GET", "/api/bookings/mine")).json()).toHaveLength(3);
+  });
+});
