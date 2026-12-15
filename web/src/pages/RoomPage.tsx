@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { type Booking, type Room, api, today } from "../api";
 import { TimeSelect } from "../components/TimeSelect";
+import { endTimes, fitEnd, fromMinutes, longLimit, startTimes, toMinutes } from "../hours";
 
 export function RoomPage() {
   const id = Number(useParams().id);
@@ -14,7 +15,14 @@ export function RoomPage() {
   const [notice, setNotice] = useState("");
 
   useEffect(() => {
-    api<Room>("GET", `/rooms/${id}`).then(setRoom).catch((e) => setError(e.message));
+    api<Room>("GET", `/rooms/${id}`)
+      .then((r) => {
+        const s = startTimes(r).includes("10:00") ? "10:00" : r.opens;
+        setRoom(r);
+        setStart(s);
+        setEnd(fitEnd(endTimes(r, s), fromMinutes(toMinutes(s) + 60)));
+      })
+      .catch((e) => setError(e.message));
   }, [id]);
 
   const loadDay = useCallback(() => {
@@ -38,11 +46,20 @@ export function RoomPage() {
 
   if (!room) return error ? <p role="alert" className="error">{error}</p> : <p className="muted">Loading…</p>;
 
+  const changeStart = (value: string) => {
+    setStart(value);
+    setEnd(fitEnd(endTimes(room, value), end));
+  };
+
   return (
     <section>
       <p><Link to="/rooms">← All rooms</Link></p>
       <h1>{room.name}</h1>
       <p className="muted">Floor {room.floor} · {room.capacity} people</p>
+      <p>
+        Open {room.opens}–{room.closes}
+        {room.maxMinutes !== null && ` · up to ${longLimit(room.maxMinutes)} per booking`}
+      </p>
 
       <label htmlFor="day">
         Day
@@ -64,8 +81,8 @@ export function RoomPage() {
 
       <h2>Book this room</h2>
       <form className="row" onSubmit={submit}>
-        <TimeSelect id="start" label="Start" value={start} onChange={setStart} />
-        <TimeSelect id="end" label="End" value={end} onChange={setEnd} />
+        <TimeSelect id="start" label="Start" value={start} times={startTimes(room)} onChange={changeStart} />
+        <TimeSelect id="end" label="End" value={end} times={endTimes(room, start)} onChange={setEnd} />
         <button type="submit">Book</button>
       </form>
       {error && <p role="alert" className="error">{error}</p>}
