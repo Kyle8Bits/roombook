@@ -1,10 +1,17 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { byStart, isDate } from "../time.js";
+import { type Range, byStart, isDate, overlaps, timeProblem } from "../time.js";
 
 type RoomBody = { name?: unknown; floor?: unknown; capacity?: unknown };
 type Params = { id: string };
+type Room = { id: number; name: string; floor: number; capacity: number };
+const FIND_KEYS = ["q", "minCapacity", "floor", "date", "start", "end"] as const;
+type FindQuery = Partial<Record<(typeof FIND_KEYS)[number], string | string[]>>;
+type Filters = { q: string; minCapacity: number | null; floor: number | null; slot: (Range & { date: string }) | null };
+
+/** "a", "a and b", "a, b and c". */
+const listed = (parts: string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0]);
 
 /** The room fields from a request body, or a message saying what's wrong. */
 function roomFields(body: RoomBody | undefined): { name: string; floor: number; capacity: number } | string {
@@ -16,12 +23,49 @@ function roomFields(body: RoomBody | undefined): { name: string; floor: number; 
   return { name, floor: floor as number, capacity: capacity as number };
 }
 
+/** The room filters from a query string, or a message saying what's wrong. Empty values mean "not given". */
+function findFilters(query: FindQuery): Filters | string {
+  if (FIND_KEYS.some((k) => Array.isArray(query[k]))) return "Give each filter once.";
+  const [q, minCapacity, floor, date, start, end] = FIND_KEYS.map((k) => (typeof query[k] === "string" ? (query[k] as string).trim() : ""));
+  if (minCapacity && !(/^\d+$/.test(minCapacity) && Number(minCapacity) >= 1)) return "The minimum capacity must be a whole number of at least 1.";
+  if (floor && !/^-?\d+$/.test(floor)) return "The floor must be a whole number.";
+  let slot: Filters["slot"] = null;
+  if (date || start || end) {
+    const missing = [!date && "a date", !start && "a start time", !end && "an end time"].filter((m): m is string => !!m);
+    if (missing.length) return `To find free rooms, also give ${listed(missing)}.`;
+    if (!isDate(date)) return "Give the date as YYYY-MM-DD.";
+    const problem = timeProblem({ start, end });
+    if (problem) return problem;
+    slot = { date, start, end };
+  }
+  return { q: q.toLocaleLowerCase(), minCapacity: minCapacity ? Number(minCapacity) : null, floor: floor ? Number(floor) : null, slot };
+}
+
 export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
   const getRoom = db.prepare("SELECT id, name, floor, capacity FROM rooms WHERE id = ?");
 
-  app.get("/api/rooms", async (req, reply) => {
+  // Every room, or only those passing each given filter: name contains q (any case), capacity at least
+  // minCapacity, on floor, and no booking on date overlapping start-end (touching bookings are fine).
+  app.get<{ Querystring: FindQuery }>("/api/rooms", async (req, reply) => {
     if (!requireUser(req, reply)) return reply;
-    return db.prepare("SELECT id, name, floor, capacity FROM rooms ORDER BY name").all();
+    const filters = findFilters(req.query);
+    if (typeof filters === "string") return reply.code(400).send({ error: filters });
+    const { q, minCapacity, floor, slot } = filters;
+    const busy = new Set<number>();
+    if (slot) {
+      const sameDay = db.prepare("SELECT room_id AS roomId, start_time AS start, end_time AS end FROM bookings WHERE date = ?").all(slot.date) as (Range & {
+        roomId: number;
+      })[];
+      for (const b of sameDay) if (overlaps(b, slot)) busy.add(b.roomId);
+    }
+    const rooms = db.prepare("SELECT id, name, floor, capacity FROM rooms ORDER BY name").all() as Room[];
+    return rooms.filter(
+      (r) =>
+        r.name.toLocaleLowerCase().includes(q) &&
+        (minCapacity === null || r.capacity >= minCapacity) &&
+        (floor === null || r.floor === floor) &&
+        !busy.has(r.id),
+    );
   });
 
   app.get<{ Params: Params }>("/api/rooms/:id", async (req, reply) => {
