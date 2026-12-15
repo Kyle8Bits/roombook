@@ -67,6 +67,15 @@ describe("bookings", () => {
     expect(clash.json().error).toContain("10:00 to 11:00");
   });
 
+  it("compares times as times, not as text (9:30 is before 10:00)", async () => {
+    expect((await book("member", 1, "9:00", "10:00")).statusCode).toBe(201);
+    expect((await book("member2", 1, "9:30", "10:30")).statusCode).toBe(409);
+    expect((await book("member2", 1, "09:30", "10:00")).statusCode).toBe(409);
+    expect((await call("member2", "POST", "/api/bookings", { roomId: 1, date: "2026-02-23", start: "9:30", end: "10:30", weeks: 2 })).json().clashes)
+      .toEqual(["2026-03-02"]);
+    expect((await book("member2", 1, "10:00", "11:00")).statusCode).toBe(201);
+  });
+
   it("accepts touching bookings and the same time in another room", async () => {
     expect((await book("member", 1, "13:00", "14:00")).statusCode).toBe(201);
     expect((await book("member2", 1, "14:00", "15:30")).statusCode).toBe(201);
@@ -140,6 +149,24 @@ describe("weekly series", () => {
     expect(res.json().error).toContain("2026-03-23");
     expect(res.json().error).not.toContain("2026-03-16");
     expect(await mine("member")).toEqual([]);
+  });
+
+  it("refuses dates that don't exist instead of moving the booking to another day", async () => {
+    for (const date of ["2026-02-30", "2026-04-31", "2026-02-29"]) {
+      const res = await book("member", 1, "10:00", "11:00", date);
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error).toBe("Choose a date.");
+      expect((await series("member", 1, "10:00", "11:00", 2, date)).statusCode).toBe(400);
+    }
+    expect((await series("member", 1, "10:00", "11:00", 2, "9999-12-27")).statusCode).toBe(400);
+    expect((await book("member", 1, "10:00", "11:00", "2028-02-29")).json().date).toBe("2028-02-29");
+    expect(await mine("member")).toHaveLength(1);
+  });
+
+  it("treats weeks: null as no repeat", async () => {
+    const res = await series("member", 1, "10:00", "11:00", null);
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ date: "2026-03-02", seriesId: null });
   });
 
   it("lets the member cancel one date and keep the rest", async () => {

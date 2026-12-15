@@ -13,6 +13,7 @@ export function RoomPage() {
   const [weeks, setWeeks] = useState(1);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [sending, setSending] = useState(false);
 
   useEffect(() => {
     api<Room>("GET", `/rooms/${id}`).then(setRoom).catch((e) => setError(e.message));
@@ -28,18 +29,16 @@ export function RoomPage() {
     e.preventDefault();
     setError("");
     setNotice("");
+    setSending(true);
     try {
-      const name = room?.name ?? "the room";
-      if (weeks > 1) {
-        const made = await api<{ bookings: Booking[] }>("POST", "/bookings", { roomId: id, date, start, end, weeks });
-        setNotice(`Booked ${name} every week from ${start} to ${end} on ${made.bookings.map((b) => b.date).join(", ")}.`);
-      } else {
-        await api("POST", "/bookings", { roomId: id, date, start, end });
-        setNotice(`Booked ${name} on ${date} from ${start} to ${end}.`);
-      }
+      const made = await api<Booking | { bookings: Booking[] }>("POST", "/bookings", { roomId: id, date, start, end, ...(weeks > 1 && { weeks }) });
+      const dates = "bookings" in made ? made.bookings.map((b) => b.date).join(", ") : date;
+      setNotice(`Booked ${room?.name ?? "the room"}${weeks > 1 ? " every week" : ""} from ${start} to ${end} on ${dates}.`);
       loadDay();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not book the room.");
+    } finally {
+      setSending(false);
     }
   }
 
@@ -53,7 +52,11 @@ export function RoomPage() {
 
       <label htmlFor="day">
         Day
-        <input id="day" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+        <input id="day" type="date" value={date} onChange={(e) => {
+            setDate(e.target.value);
+            setError("");
+            setNotice("");
+          }} required />
       </label>
 
       <h2>Bookings on {date}</h2>
@@ -78,11 +81,11 @@ export function RoomPage() {
           <select id="repeat" value={weeks} onChange={(e) => setWeeks(Number(e.target.value))}>
             <option value={1}>Does not repeat</option>
             {Array.from({ length: MAX_WEEKS - MIN_WEEKS + 1 }, (_, i) => MIN_WEEKS + i).map((n) => (
-              <option key={n} value={n}>Every week, {n} weeks</option>
+              <option key={n} value={n}>Every week for {n} weeks</option>
             ))}
           </select>
         </label>
-        <button type="submit">Book</button>
+        <button type="submit" disabled={sending}>Book</button>
       </form>
       {error && <p role="alert" className="error">{error}</p>}
       {notice && <p role="status" className="ok">{notice}</p>}
