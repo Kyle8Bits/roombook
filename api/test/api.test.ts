@@ -5,11 +5,12 @@ import { hashPassword } from "../src/auth.js";
 import { openDb } from "../src/db.js";
 
 let app: FastifyInstance;
+let db: ReturnType<typeof openDb>;
 const cookies: Record<string, string> = {};
 const PASSWORD = "test-password";
 
 beforeEach(async () => {
-  const db = openDb(":memory:");
+  db = openDb(":memory:");
   const add = db.prepare("INSERT INTO users (email, name, role, password_hash) VALUES (?, ?, ?, ?)");
   const hash = hashPassword(PASSWORD);
   add.run("admin@test.local", "Ada Admin", "admin", hash);
@@ -71,6 +72,22 @@ describe("bookings", () => {
     expect((await book("member", 1, "13:00", "14:00")).statusCode).toBe(201);
     expect((await book("member2", 1, "14:00", "15:30")).statusCode).toBe(201);
     expect((await book("member2", 2, "13:00", "14:00")).statusCode).toBe(201);
+  });
+
+  it("refuses a morning booking that overlaps one running past 10:00", async () => {
+    expect((await book("member", 1, "9:00", "10:30")).statusCode).toBe(201);
+    const clash = await book("member2", 1, "9:30", "11:00");
+    expect(clash.statusCode).toBe(409);
+    expect(clash.json().error).toContain("9:00 to 10:30");
+    expect((await book("member2", 1, "8:00", "12:00")).statusCode).toBe(409);
+    expect((await book("member2", 1, "10:30", "11:00")).statusCode).toBe(201);
+  });
+
+  it("refuses a booking when the day holds a stored time it can't read", async () => {
+    db.prepare("INSERT INTO bookings (room_id, user_id, date, start_time, end_time) VALUES (1, 2, '2026-03-02', '10:15', '11:15')").run();
+    const clash = await book("member2", 1, "10:30", "11:00");
+    expect(clash.statusCode).toBe(409);
+    expect(clash.json().error).toContain("10:15 to 11:15");
   });
 
   it("checks the times", async () => {
