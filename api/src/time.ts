@@ -25,13 +25,19 @@ export function timeProblem(r: Range): string | null {
   return null;
 }
 
+/** Minutes since midnight for a time that passed timeProblem; throws on anything else. */
+function minutes(t: string): number {
+  const m = toMinutes(t);
+  if (m === null) throw new Error(`Not a booking time: ${t}`);
+  return m;
+}
+
 /** Two ranges on the same day overlap when each starts before the other ends; touching ranges don't.
  *  Compared in minutes, not as text: "9:00" sorts after "10:00" as a string. */
 export function overlaps(a: Range, b: Range): boolean {
-  const m = (t: string) => toMinutes(t) ?? NaN;
-  return m(a.start) < m(b.end) && m(b.start) < m(a.end);
+  return minutes(a.start) < minutes(b.end) && minutes(b.start) < minutes(a.end);
 }
 
 export function byStart(a: Range, b: Range): number {
-  return (toMinutes(a.start) ?? 0) - (toMinutes(b.start) ?? 0);
+  return minutes(a.start) - minutes(b.start);
 }
