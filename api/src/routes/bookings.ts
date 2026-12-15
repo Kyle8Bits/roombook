@@ -1,7 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { type Range, breaksRule, byStart, doesNotFit, duration, isDate, now, overlaps, timeProblem, toTime } from "../time.js";
+import { type Range, breaksRule, byStart, duration, isDate, misfit, now, overlaps, timeProblem, toTime } from "../time.js";
 import { ROOM, type RoomRow } from "./rooms.js";
 
 type BookingBody = { roomId?: unknown; date?: unknown; start?: unknown; end?: unknown };
@@ -54,7 +54,7 @@ export function registerBookingRoutes(app: FastifyInstance, db: Db): void {
     const at = now();
     return (db.prepare(LIST).all() as Listed[])
       .sort(byDateAndStart)
-      .map((b) => ({ ...b, doesNotFit: doesNotFit(b, rooms.get(b.roomId)!, at) }));
+      .map((b) => ({ ...b, misfit: misfit(b, rooms.get(b.roomId)!, at) }));
   });
 
   app.delete<{ Params: { id: string } }>("/api/bookings/:id", async (req, reply) => {

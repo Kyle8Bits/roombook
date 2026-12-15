@@ -209,20 +209,20 @@ describe("room hours and longest booking", () => {
 
     expect((await setTraining()).json().notFitting).toBe(3);
 
-    const all = (await call("admin", "GET", "/api/bookings")).json() as { id: number; start: string; end: string; doesNotFit: string | null }[];
+    const all = (await call("admin", "GET", "/api/bookings")).json() as { id: number; start: string; end: string; misfit: string | null }[];
     expect(all).toHaveLength(6);
     const listed = (id: number) => all.find((b) => b.id === id);
-    expect(listed(early.id)).toMatchObject({ start: "8:00", end: "9:00", doesNotFit: "hours" });
-    expect(listed(long.id)).toMatchObject({ start: "10:00", end: "13:00", doesNotFit: "limit" });
-    expect(listed(fine.id)?.doesNotFit).toBeNull();
-    expect(listed(both.id)?.doesNotFit).toBe("hours");
-    expect(listed(past.id)).toMatchObject({ start: "8:00", end: "12:00", doesNotFit: null });
-    expect(listed(elsewhere.id)?.doesNotFit).toBeNull();
+    expect(listed(early.id)).toMatchObject({ start: "8:00", end: "9:00", misfit: "hours" });
+    expect(listed(long.id)).toMatchObject({ start: "10:00", end: "13:00", misfit: "limit" });
+    expect(listed(fine.id)?.misfit).toBeNull();
+    expect(listed(both.id)?.misfit).toBe("hours");
+    expect(listed(past.id)).toMatchObject({ start: "8:00", end: "12:00", misfit: null });
+    expect(listed(elsewhere.id)?.misfit).toBeNull();
 
     const mine = (await call("member", "GET", "/api/bookings/mine")).json();
     expect(mine).toHaveLength(6);
-    for (const b of mine) expect(b).not.toHaveProperty("doesNotFit");
-    expect((await call("member", "GET", `/api/rooms/${TRAINING}/bookings?date=2030-03-04`)).json()[0]).not.toHaveProperty("doesNotFit");
+    for (const b of mine) expect(b).not.toHaveProperty("misfit");
+    expect((await call("member", "GET", `/api/rooms/${TRAINING}/bookings?date=2030-03-04`)).json()[0]).not.toHaveProperty("misfit");
 
     expect((await setTraining("admin", { opens: "8:00", closes: "20:00", maxMinutes: null })).json().notFitting).toBe(0);
   });
@@ -236,9 +236,9 @@ describe("room hours and longest booking", () => {
       const later = (await book("member", TRAINING, "16:00", "17:30", "2026-03-04")).json();
 
       expect((await setTraining("admin", { opens: "9:00", closes: "17:00", maxMinutes: 60 })).json().notFitting).toBe(1);
-      const all = (await call("admin", "GET", "/api/bookings")).json() as { id: number; doesNotFit: string | null }[];
-      expect(all.find((b) => b.id === ended.id)?.doesNotFit).toBeNull();
-      expect(all.find((b) => b.id === later.id)?.doesNotFit).toBe("hours");
+      const all = (await call("admin", "GET", "/api/bookings")).json() as { id: number; misfit: string | null }[];
+      expect(all.find((b) => b.id === ended.id)?.misfit).toBeNull();
+      expect(all.find((b) => b.id === later.id)?.misfit).toBe("hours");
     } finally {
       vi.useRealTimers();
     }

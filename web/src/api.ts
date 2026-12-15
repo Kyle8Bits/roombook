@@ -11,7 +11,7 @@ export type Booking = {
   userId: number;
   userName: string;
   userEmail?: string;
-  doesNotFit?: "hours" | "limit" | null;
+  misfit?: "hours" | "limit" | null;
 };
 
 export class ApiError extends Error {

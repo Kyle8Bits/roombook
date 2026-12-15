@@ -31,12 +31,12 @@ export function BookingList({ path, admin, emptyText }: { path: string; admin: b
   }
 
   function mark(b: Booking) {
-    if (b.doesNotFit === "hours") return "Outside opening hours";
+    if (b.misfit === "hours") return "Outside opening hours";
     const limit = b.roomId === undefined ? null : limits.get(b.roomId);
     return limit ? `Longer than the ${shortLimit(limit)} limit` : "Longer than the room's limit";
   }
 
-  const misfits = bookings?.filter((b) => b.doesNotFit) ?? [];
+  const misfits = bookings?.filter((b) => b.misfit) ?? [];
   const onlyMisfits = params.get("only") === "misfits" && misfits.length > 0;
   const shown = onlyMisfits ? misfits : bookings;
 
@@ -75,7 +75,7 @@ export function BookingList({ path, admin, emptyText }: { path: string; admin: b
                 <td>{b.date}</td>
                 <td>
                   {b.start}–{b.end}
-                  {b.doesNotFit && <span className="warn"> · {mark(b)}</span>}
+                  {b.misfit && <span className="warn"> · {mark(b)}</span>}
                 </td>
                 <td>{b.roomName}</td>
                 {admin && <td>{b.userName} ({b.userEmail})</td>}

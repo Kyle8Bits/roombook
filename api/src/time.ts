@@ -60,7 +60,7 @@ export function breaksRule(r: Range, h: Hours): Rule | null {
 }
 
 /** Like breaksRule for a booking that ends after `at`; one that has ended no longer matters and never counts as not fitting. */
-export function doesNotFit(b: Range & { date: string }, h: Hours, at: Moment): Rule | null {
+export function misfit(b: Range & { date: string }, h: Hours, at: Moment): Rule | null {
   const ended = b.date < at.day || (b.date === at.day && (toMinutes(b.end) ?? 0) <= at.minutes);
   return ended ? null : breaksRule(b, h);
 }
