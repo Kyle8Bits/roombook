@@ -6,6 +6,8 @@ import { TimeSelect } from "../components/TimeSelect";
 import { closeTimes, halfHours, noLongerFit, shortLimit } from "../hours";
 
 type Draft = { name: string; floor: string; capacity: string; opens: string; closes: string; maxMinutes: string };
+/** A room as a save returns it, with how many of its upcoming bookings no longer fit. */
+type Saved = Room & { notFitting: number };
 const EMPTY: Draft = { name: "", floor: "", capacity: "", opens: "8:00", closes: "20:00", maxMinutes: "" };
 const LIMITS = Array.from({ length: 24 }, (_, i) => (i + 1) * 30);
 const limitText = (room: Room) => (room.maxMinutes === null ? "No limit" : `Up to ${shortLimit(room.maxMinutes)}`);
@@ -67,7 +69,7 @@ export function Rooms() {
   const [rooms, setRooms] = useState<Room[] | null>(null);
   const [error, setError] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
-  const [misfits, setMisfits] = useState<{ count: number; room: string } | null>(null);
+  const [saved, setSaved] = useState<Saved | null>(null);
   const isAdmin = user?.role === "admin";
 
   const load = useCallback(() => {
@@ -89,12 +91,15 @@ export function Rooms() {
     <section>
       <h1>Rooms</h1>
       {error && <p role="alert" className="error">{error}</p>}
-      {misfits && (
-        <p role="status" className="warn">
-          {noLongerFit(misfits.count)} {misfits.room}'s hours or longest booking.{" "}
-          <Link to="/all-bookings?only=misfits">See them in All bookings</Link>
-        </p>
-      )}
+      {saved &&
+        (saved.notFitting > 0 ? (
+          <p role="status" className="warn">
+            {noLongerFit(saved.notFitting)} {saved.name}'s hours or longest booking.{" "}
+            <Link to="/all-bookings?only=misfits">See them in All bookings</Link>
+          </p>
+        ) : (
+          <p role="status" className="ok">Saved {saved.name}.</p>
+        ))}
       {!rooms ? (
         <p className="muted">Loading rooms…</p>
       ) : (
@@ -125,9 +130,8 @@ export function Rooms() {
                       }}
                       submitLabel="Save"
                       onSave={async (d) => {
-                        setMisfits(null);
-                        const saved = await api<Room & { notFitting: number }>("PUT", `/rooms/${room.id}`, toBody(d));
-                        if (saved.notFitting > 0) setMisfits({ count: saved.notFitting, room: saved.name });
+                        setSaved(null);
+                        setSaved(await api<Saved>("PUT", `/rooms/${room.id}`, toBody(d)));
                         setEditing(null);
                         load();
                       }}
@@ -157,7 +161,7 @@ export function Rooms() {
       {isAdmin && editing === null && (
         <>
           <h2>Add a room</h2>
-          <RoomForm initial={EMPTY} submitLabel="Add room" onSave={async (d) => { setMisfits(null); await api("POST", "/rooms", toBody(d)); load(); }} />
+          <RoomForm initial={EMPTY} submitLabel="Add room" onSave={async (d) => { setSaved(null); await api("POST", "/rooms", toBody(d)); load(); }} />
         </>
       )}
     </section>
