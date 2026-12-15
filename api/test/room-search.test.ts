@@ -72,11 +72,37 @@ describe("finding a room", () => {
     expect(backwards.json().error).toBe("The end time must be after the start time.");
     expect((await search("member", "date=2026-03-02&start=10:00")).json().error).toBe("To find free rooms, choose a date, a start and an end time.");
     expect((await search("member", "date=2026-13-40&start=10:00&end=11:00")).statusCode).toBe(400);
-    expect((await search("member", "minCapacity=two")).json().error).toBe("The minimum capacity must be a whole number.");
+    expect((await search("member", "minCapacity=two")).json().error).toBe("The number of people must be a whole number of at least 1.");
     expect((await search("member", "floor=1.5")).json().error).toBe("The floor must be a whole number.");
   });
 
   it("needs a signed-in user", async () => {
     expect((await app.inject({ method: "GET", url: "/api/rooms?name=focus" })).statusCode).toBe(401);
+  });
+});
+
+describe("finding a room: values it can't use (review round)", () => {
+  it("refuses a filter given twice instead of failing", async () => {
+    const twice = await search("member", "name=a&name=b");
+    expect(twice.statusCode).toBe(400);
+    expect(twice.json().error).toBe("Give each filter once.");
+  });
+
+  it("refuses a minimum capacity below 1", async () => {
+    expect((await search("member", "minCapacity=0")).json().error).toBe("The number of people must be a whole number of at least 1.");
+    expect((await search("member", "minCapacity=-5")).statusCode).toBe(400);
+  });
+
+  it("refuses a date that doesn't exist", async () => {
+    const res = await search("member", "date=2026-02-30&start=10:00&end=11:00");
+    expect(res.statusCode).toBe(400);
+  });
+});
+
+describe("booking clashes before 10:00 (review round)", () => {
+  it("refuses a booking that overlaps one starting before 10:00", async () => {
+    expect((await book(1, "8:00", "9:30")).statusCode).toBe(201);
+    expect((await book(1, "9:00", "10:00")).statusCode).toBe(409);
+    expect((await book(1, "9:30", "10:00")).statusCode).toBe(201);
   });
 });

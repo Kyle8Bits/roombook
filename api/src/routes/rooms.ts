@@ -1,45 +1,10 @@
 import type { FastifyInstance } from "fastify";
 import { requireAdmin, requireUser } from "../auth.js";
 import type { Db } from "../db.js";
-import { type Range, byStart, isDate, timeProblem, toMinutes } from "../time.js";
+import { type Range, byStart, isDate, overlaps, timeProblem } from "../time.js";
 
 type RoomBody = { name?: unknown; floor?: unknown; capacity?: unknown };
 type Params = { id: string };
-type Search = { name?: string; minCapacity?: string; floor?: string; date?: string; start?: string; end?: string };
-type Room = { id: number; name: string; floor: number; capacity: number };
-
-const wholeNumber = (v: string | undefined) => (v === undefined || v === "" ? null : /^-?\d+$/.test(v) ? Number(v) : NaN);
-
-/** The rooms that match every filter given, or a message saying which filter can't be used. */
-function findRooms(db: Db, q: Search): Room[] | string {
-  const minCapacity = wholeNumber(q.minCapacity);
-  const floor = wholeNumber(q.floor);
-  if (Number.isNaN(minCapacity)) return "The minimum capacity must be a whole number.";
-  if (Number.isNaN(floor)) return "The floor must be a whole number.";
-  const slot = [q.date, q.start, q.end].some(Boolean) ? { date: q.date, start: q.start ?? "", end: q.end ?? "" } : null;
-  if (slot) {
-    if (!slot.start || !slot.end || !isDate(slot.date)) return "To find free rooms, choose a date, a start and an end time.";
-    const problem = timeProblem(slot);
-    if (problem) return problem;
-  }
-
-  const name = (q.name ?? "").trim().toLowerCase();
-  let rooms = (db.prepare("SELECT id, name, floor, capacity FROM rooms ORDER BY name").all() as Room[]).filter(
-    (r) => r.name.toLowerCase().includes(name) && (minCapacity === null || r.capacity >= minCapacity) && (floor === null || r.floor === floor),
-  );
-  if (slot) {
-    // Compare in minutes: "9:00" and "10:00" don't sort as strings.
-    const s = toMinutes(slot.start) as number;
-    const e = toMinutes(slot.end) as number;
-    const busy = new Set(
-      (db.prepare("SELECT room_id AS roomId, start_time AS start, end_time AS end FROM bookings WHERE date = ?").all(slot.date) as (Range & { roomId: number })[])
-        .filter((b) => (toMinutes(b.start) as number) < e && s < (toMinutes(b.end) as number))
-        .map((b) => b.roomId),
-    );
-    rooms = rooms.filter((r) => !busy.has(r.id));
-  }
-  return rooms;
-}
 
 /** The room fields from a request body, or a message saying what's wrong. */
 function roomFields(body: RoomBody | undefined): { name: string; floor: number; capacity: number } | string {
@@ -49,6 +14,36 @@ function roomFields(body: RoomBody | undefined): { name: string; floor: number; 
   if (!Number.isInteger(floor)) return "The floor must be a whole number.";
   if (!Number.isInteger(capacity) || (capacity as number) < 1) return "The capacity must be a whole number of at least 1.";
   return { name, floor: floor as number, capacity: capacity as number };
+}
+
+type Search = Partial<Record<"name" | "minCapacity" | "floor" | "date" | "start" | "end", string | string[]>>;
+type Room = { id: number; name: string; floor: number; capacity: number };
+
+const WHOLE = /^-?\d+$/;
+
+/** The rooms that match every filter given, or a message saying which filter can't be used. */
+function findRooms(db: Db, query: Search): Room[] | string {
+  if (Object.values(query).some(Array.isArray)) return "Give each filter once.";
+  const q = query as Partial<Record<keyof Search, string>>;
+  if (q.minCapacity && !(WHOLE.test(q.minCapacity) && Number(q.minCapacity) >= 1)) return "The number of people must be a whole number of at least 1.";
+  if (q.floor && !WHOLE.test(q.floor)) return "The floor must be a whole number.";
+  const minCapacity = q.minCapacity ? Number(q.minCapacity) : null;
+  const floor = q.floor ? Number(q.floor) : null;
+  const slot = q.date || q.start || q.end ? { start: q.start ?? "", end: q.end ?? "" } : null;
+  if (slot) {
+    if (!slot.start || !slot.end || !isDate(q.date)) return "To find free rooms, choose a date, a start and an end time.";
+    const problem = timeProblem(slot);
+    if (problem) return problem;
+  }
+
+  const name = (q.name ?? "").trim().toLowerCase();
+  const rooms = (db.prepare("SELECT id, name, floor, capacity FROM rooms ORDER BY name").all() as Room[]).filter(
+    (r) => r.name.toLowerCase().includes(name) && (minCapacity === null || r.capacity >= minCapacity) && (floor === null || r.floor === floor),
+  );
+  if (!slot) return rooms;
+  const sameDay = db.prepare("SELECT room_id AS roomId, start_time AS start, end_time AS end FROM bookings WHERE date = ?").all(q.date) as (Range & { roomId: number })[];
+  const busy = new Set(sameDay.filter((b) => overlaps(b, slot)).map((b) => b.roomId));
+  return rooms.filter((r) => !busy.has(r.id));
 }
 
 export function registerRoomRoutes(app: FastifyInstance, db: Db): void {
